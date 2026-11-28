@@ -182,25 +182,25 @@ Seeds the database with a default admin user on first run.
 
 ---
 
-## Update 2026-11-28 (M4 data safety, fix/expense-own-drawer branch, in progress)
+## Update 2026-11-28 (M4 data safety, fix/expense-own-drawer branch, PR #114)
 
 - `connection.py`: `PRAGMA synchronous` raised from `NORMAL` to `FULL` — every commit is fsynced immediately instead of only at WAL checkpoints, so a cash sale survives a power cut. Source: [[qa-audit-2026-11-26]] project memory, finding M4.
 
 ---
 
-## Update 2026-11-28 (M5 login lockout persistence, fix/expense-own-drawer branch, in progress)
+## Update 2026-11-28 (M5 login lockout persistence, fix/expense-own-drawer branch, PR #114)
 
 - `schema.sql`: new `auth_throttle` table — persists the login brute-force lockout counter (key, attempt count, first-attempt wall-clock time) so an app restart can't reset it. `migrations.py`: `LATEST_VERSION` 15 → 16, migration 15 re-runs `_apply_schema` (same pattern as v13/v14, since the new table is additive). Full detail in [`broast_pos/core/services/PROGRESS.md`](../core/services/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, finding M5.
 
 ---
 
-## Update 2026-11-28 (M8: tip_amount + TIP_CASH, fix/expense-own-drawer branch, in progress)
+## Update 2026-11-28 (M8: tip_amount + TIP_CASH, fix/expense-own-drawer branch, PR #114)
 
 - `schema.sql`: `orders.tip_amount REAL NOT NULL DEFAULT 0`; `cash_ledger.entry_type` CHECK constraint extended with `'TIP_CASH'`; new `UNIQUE(order_id) WHERE entry_type='TIP_CASH'` idempotency index (same pattern as `SALE_CASH`). `migrations.py`: `LATEST_VERSION` 16 → 17; new `_migrate_v16_to_v17` — a plain `ALTER TABLE orders ADD COLUMN` for `tip_amount`, but `cash_ledger`'s CHECK is baked into the table at creation, so SQLite can't just alter it: the table is rebuilt from the current schema.sql DDL (same approach as v10→v11's `audit_log` rebuild), existing rows copied across, then `_apply_schema` recreates its indexes/triggers (idempotent). Full detail in [`broast_pos/core/services/PROGRESS.md`](../core/services/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, finding M8.
 
 ---
 
-## Update 2026-11-28 (L8: audit_log append-only, fix/expense-own-drawer branch, in progress)
+## Update 2026-11-28 (L8: audit_log append-only, fix/expense-own-drawer branch, PR #114)
 
 - `schema.sql`: two new triggers, `audit_log_no_update`/`audit_log_no_delete` (`BEFORE UPDATE`/`BEFORE DELETE ON audit_log` → `RAISE(ABORT, 'audit_log is append-only')`), the same protection `cash_ledger` already had. `migrations.py`: `LATEST_VERSION` 17 → 18, migration 17 is just `_apply_schema` again (additive-only, `CREATE TRIGGER IF NOT EXISTS`, no table rebuild needed). Full detail in [`broast_pos/core/services/PROGRESS.md`](../core/services/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, finding L8.
 

@@ -13,7 +13,7 @@ overwritten in place); restore always targets a new file.
 
 ---
 
-## Update 2026-11-28 (M4 + M10 data safety, fix/expense-own-drawer branch, in progress)
+## Update 2026-11-28 (M4 + M10 data safety, fix/expense-own-drawer branch, PR #114)
 
 - `auto_backup.py`: generalized `run_day_close_backup` into `run_backup(db_path, reason=...)`, with `run_day_close_backup` and the new `run_hourly_backup` as thin wrappers (so the on-demand "backup now" action can reuse the same prefix+prune logic with `reason="manual"`). Added `_mirror()`: when a mirror directory is configured, every backup is also copied there — a disk failure on the restaurant PC no longer takes the only backup with it. Added `list_backups(db_path)`.
 - `config.py` / `config/__init__.py`: new `get_backup_mirror_dir()`, reading `BROAST_BACKUP_MIRROR_DIR` (a mounted USB drive or a synced Google Drive folder). `None` disables the mirror copy — nothing changes for an installation that doesn't set it.
@@ -24,6 +24,6 @@ overwritten in place); restore always targets a new file.
 - Frontend: a "تصدير مبيعات اليوم CSV" button on `ReportsView`; a "النسخ الاحتياطية" admin-only panel on `UsersView` listing backups with size/date and a "استعادة إلى ملف جديد" action per row.
 - Regression tests: new `tests/test_regression_m4_data_safety.py` (9 cases — synchronous=FULL, hourly backup + mirror, missing-mirror-dir doesn't fail the backup, `list_backups` ordering, bridge role guards for all four new actions, CSV header, and restore never overwriting an existing destination).
 - Full suite green: 1,098 passed, 3 skipped. Ruff (`F,E9,I`) clean. Frontend `tsc -b && vite build` clean.
-- Source: [[qa-audit-2026-11-26]] project memory — fix-order item M4 + M10. Not yet pushed/PR'd (waiting on MO's PC for Remote Control).
+- Source: [[qa-audit-2026-11-26]] project memory — fix-order item M4 + M10. Pushed, PR #114 (`dev` ← `fix/expense-own-drawer`).
 
 ---

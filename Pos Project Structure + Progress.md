@@ -397,3 +397,17 @@ The core POS functionality — order management, product/customer management, de
 
 ### Tests
 - Suite grew from 331 (PR #62 period) to 800+ tests, plus rendered UI cases through the real bridge [#92, #93, #102].
+
+---
+
+## Updates since 2026-11-26 (PR #114, QA/security audit fix pass)
+
+> Added 2026-11-28. Fixes every open item from the 2026-11-26 QA audit ([[qa-audit-2026-11-26]] project memory). Each module's own PROGRESS.md has the per-change detail.
+
+- **Cash integrity:** an expense always books to the booking user's own open drawer, never another cashier's or the admin's (C1); an order can no longer be created without the acting cashier's own open drawer (M6); cash-vs-total comparisons use whole piasters instead of raw floats, fixing exact fractional-EGP cash payments being wrongly rejected (M1); item quantity capped at 99 per line, dine-in table numbers restricted to the real table grid (M2).
+- **Refunds and tips:** a completed order can now be refunded/voided through the same manager-PIN-gated cancel path, with a reversing ledger entry and an audit flag distinguishing it from an in-flight cancel; cash/card tips are tracked on their own ledger line (`TIP_CASH`), kept out of `total` and every revenue report (M8).
+- **Data safety:** SQLite `synchronous=FULL` so a cash sale survives a power cut; hourly backups on top of the existing day-close backup, with an optional off-disk mirror copy; CSV sales export and an admin-only backup/restore panel, restore always writing to a new file (M4, M10).
+- **Auth hardening:** PIN policy — minimum length 6 for manager/admin, rejects trivial PINs (all-same-digit, ascending/descending runs) for every role (M5); login lockout persisted to the database instead of an in-memory dict (L3); two active cashiers can no longer share a till/printer slot (L5); PIN-collision and invalid-role error messages no longer leak account/role details (L6); `get_all_users` strips phone numbers pre-login (L1); `audit_log` is append-only at the DB level, same as `cash_ledger` (L8).
+- **Receipts and UX:** every customer receipt prints its date/time and a subtotal/discount breakdown, not only on a reprint, with tips on their own line (M7); always-visible nav labels and larger touch targets for destructive actions, deactivate visually distinct from delete (M9, L7); a double-tap on Pay no longer shows a false failure once the order already went through (L4, frontend-only).
+- **Schema migrations v16 to v18:** `auth_throttle` table, `orders.tip_amount` + `cash_ledger` `TIP_CASH` entry type, `audit_log` append-only triggers.
+- Full suite green (1,172 passed, 3 skipped), ruff clean, frontend `tsc -b` clean, CI green on PR #114.

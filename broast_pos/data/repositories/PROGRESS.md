@@ -243,3 +243,9 @@ All repositories extend `BaseRepository`, which provides:
 - `FinancialRepository.get_last_shift()`: most recent business day (open or closed).
 
 ---
+
+## Update 2026-11-28 (M8 tip_amount + M10 CSV export, fix/expense-own-drawer branch, PR #114)
+
+- `OrderRepository`: `tip_amount` threaded through `_row_to_order_with_items`, `_insert`, and `_update` (a paid order rejects a tip change, same guard as total/discount). New `get_finished_for_range(start_date, end_date)` — completed/cancelled orders between two dates, oldest first, backing the CSV sales export. Full detail in [`broast_pos/core/services/PROGRESS.md`](../../core/services/PROGRESS.md) (M8) and [`broast_pos/operations/PROGRESS.md`](../../operations/PROGRESS.md) (M10). Source: [[qa-audit-2026-11-26]] project memory.
+
+---

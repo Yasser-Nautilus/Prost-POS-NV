@@ -101,6 +101,6 @@ The reporting system generates financial and operational reports at daily, shift
 
 ---
 
-## Update 2026-11-28 (M10 CSV sales export, fix/expense-own-drawer branch, in progress)
+## Update 2026-11-28 (M10 CSV sales export, fix/expense-own-drawer branch, PR #114)
 
 - `report_service.py`: new `export_sales_csv(start_date, end_date)` — renders completed/cancelled orders in range as CSV (invoice, type, status, table, subtotal, discount, total, payment method, paid flag, cancel reason, timestamps, cashier). Backed by a new `OrderRepository.get_finished_for_range()`. Reachable via the bridge's `export_sales_csv` action (manager/admin) and a new button on `ReportsView`. Full detail in [`broast_pos/operations/PROGRESS.md`](../../operations/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, finding M10.

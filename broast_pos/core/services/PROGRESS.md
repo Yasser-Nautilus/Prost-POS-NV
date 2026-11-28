@@ -414,7 +414,7 @@ AuditService
 
 ---
 
-## Update 2026-11-28 (QA audit fixes, fix/expense-own-drawer branch, in progress)
+## Update 2026-11-28 (QA audit fixes, fix/expense-own-drawer branch, PR #114)
 
 - `FinancialService._record_expense_to_ledger`: an expense now always books to the **booking user's own** open drawer (ALL/COUNTER preferred among their own, else their first open one), never to another cashier's or the admin's drawer. Raises if the booking user has no own open drawer. Closes the audit finding where a cashier with no drawer, or with a different drawer open, could still move cash out of someone else's till with no manager PIN.
 - `OrderService._compute_total`: rounds the total to piasters (2 decimals) immediately, instead of leaving the raw float sum around.
@@ -425,17 +425,17 @@ AuditService
 - `OrderService._enforce_station_routing`: an order can no longer be created at all when the acting user has no open cashier session — previously this silently skipped routing ("legacy mode") and let an order through with no drawer attached. Now raises before `create_order` persists anything.
 - Fixed 15 tests across the suite whose setup never opened a cashier session (they relied on the old silent-skip behavior incidentally): `tests/test_customer_workflow_integrity.py`, `tests/test_durable_parking.py` (7), `tests/test_transaction_integrity.py` (4), `tests/test_e2e_user_flows.py` (1), `tests/test_regression_h01_cash_payment.py` (2, one rewritten to assert the new rejection instead of the old payment-only failure). `tests/test_v2_phase2_sessions.py` updated to test the new contract directly.
 - Full suite green: 1,085 passed, 3 skipped on `dev` @ `00ae73d`. Ruff (`F,E9,I`) clean.
-- Source: [[qa-audit-2026-11-26]] project memory — fix-order items C1, M1, M2, L2, M6. Not yet pushed/PR'd (waiting on MO's PC for Remote Control).
+- Source: [[qa-audit-2026-11-26]] project memory — fix-order items C1, M1, M2, L2, M6. Pushed, PR #114 (`dev` ← `fix/expense-own-drawer`).
 
 ---
 
-## Update 2026-11-28 (M4 + M10 data safety, fix/expense-own-drawer branch, in progress)
+## Update 2026-11-28 (M4 + M10 data safety, fix/expense-own-drawer branch, PR #114)
 
 - `financial_service.py::close_shift` now also passes a configured mirror dir into the day-close backup. `report_service.py` gained `export_sales_csv()`. Full detail in [`broast_pos/operations/PROGRESS.md`](../../operations/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, finding M4/M10.
 
 ---
 
-## Update 2026-11-28 (M5 + L3 PIN policy, fix/expense-own-drawer branch, in progress)
+## Update 2026-11-28 (M5 + L3 PIN policy, fix/expense-own-drawer branch, PR #114)
 
 - `auth_service.py`: new `_validate_pin_policy()` shared by `create_user`/`update_user` — rejects trivial PINs (all-same-digit like `0000`/`1111`, and ascending/descending runs like `1234`/`4321`/`123456`) regardless of role, and requires 6 digits for `manager`/`admin` (was 4 for everyone). Promoting a user to manager/admin and changing their PIN in the same `update_user` call is checked against the new minimum immediately (`user.role` is applied before the PIN check runs).
 - Login lockout (`_check_throttle`/`_record_failure`/`_reset_throttle`/`get_throttle_state`) is now persisted to a new `auth_throttle` table (migration v16) instead of an in-memory dict, so an app restart can no longer be used to reset a brute-force counter. Falls back to the old in-memory dict only when the injected user repository isn't backed by a real `DatabaseConnection` (e.g. a unit test with a bare `MagicMock` repo) — same behavior as before M5 for those tests. Per-user lockout (`uid:{user_id}`, used by `login()`) already existed before M5; only persistence was missing.
@@ -444,11 +444,11 @@ AuditService
 - Regression tests: new `tests/test_regression_m5_pin_policy.py` (16 cases — trivial-PIN rejection for both roles, non-trivial repeated-pair PINs still accepted, manager 6-digit minimum, promotion-time check, lockout persistence across a fresh `AuthService` instance backed by the same DB, the `auth_throttle` row itself, lockout clearing on success, and the in-memory fallback for mock repos).
 - Frontend: `UsersView`'s PIN field hint is now role-aware (6 digits for manager) and mentions the trivial-PIN rule.
 - Full suite green: 1,114 passed, 3 skipped. Ruff (`F,E9,I`) clean. Frontend build clean.
-- Source: [[qa-audit-2026-11-26]] project memory — fix-order item M5/L3. Not yet pushed/PR'd (waiting on MO's PC for Remote Control).
+- Source: [[qa-audit-2026-11-26]] project memory — fix-order item M5/L3. Pushed, PR #114 (`dev` ← `fix/expense-own-drawer`).
 
 ---
 
-## Update 2026-11-28 (M8: refund after completion + tips, fix/expense-own-drawer branch, in progress)
+## Update 2026-11-28 (M8: refund after completion + tips, fix/expense-own-drawer branch, PR #114)
 
 - `order_service.py::cancel_order`: no longer blocks a COMPLETED order — it now goes through the same manager-PIN check, required reason, and (for a paid order) the same reversing ledger entry as any other cancellation. The audit log flags this case (`details.was_completed: true`, action label "استرجاع طلب مكتمل") so a post-completion refund/void is never indistinguishable from an ordinary in-flight cancel. `OUT_FOR_DELIVERY` and already-cancelled orders are still blocked, unchanged.
 - `complete_order()` gains `tip_amount: float = 0.0` (M8 "tips on their own line, separate from revenue"): stored on `Order.tip_amount`, which is deliberately never added to `total`/`compute_total()`, so every existing revenue report (all of which read `order.total`) is unaffected by a tip's presence. Cash tendered/change is computed against `total + tip_amount`. A cash tip posts its own `TIP_CASH` cash-ledger entry (new `_create_tip_cash_entry`, mirrors `_create_sale_cash_entry`) — the drawer's unfiltered balance includes it, but `get_cash_sales_total_pt` (filtered on `SALE_CASH`) and `business_day_service`'s breakdown-by-type both exclude it. A card tip is tracked on the order but never enters the cash ledger, same rule as a card sale. Negative tips rejected; tip is locked once the order is paid (`OrderRepository._update`'s H03-style guard). `complete_order_split` (mixed/split-bill payment) is **not** covered — tip attribution across multiple payers on a split bill is a materially different problem, left out of this pass.
@@ -458,7 +458,7 @@ AuditService
 
 ---
 
-## Update 2026-11-28 (L1, L4, L5, L6, L8, fix/expense-own-drawer branch, in progress)
+## Update 2026-11-28 (L1, L4, L5, L6, L8, fix/expense-own-drawer branch, PR #114)
 
 - `auth_service.py`: new `_ensure_unique_cashier_slot(slot, role, exclude_id=None)`, scoped to `CASHIER`-role users only, called from `create_user` (after the username-uniqueness check) and `update_user` (right before applying `cashier_slot`). Two active cashiers can no longer share a till/printer slot. Deliberately scoped to CASHIER only: the seeded admin's own `cashier_slot=1` default (set directly in SQL at seed time, bypassing `create_user`'s validation) is not an operational till assignment, so it must not permanently block a real cashier from also using slot 1 — confirmed by the existing `_setup()` test fixture, which creates admin (seed, slot 1) and cashier "sara" (slot 1) side by side without conflict.
 - `auth_service.py`: the PIN-collision error message (`create_user`/`update_user`) no longer names "another user" (`"رمز PIN مستخدم بالفعل لمستخدم آخر"` → `"رمز PIN غير متاح — اختر رمزاً آخر"`), so a probing attacker can no longer use it to confirm a given PIN belongs to a specific other account. See `web_bridge/PROGRESS.md` for the matching L6 role-error fix.

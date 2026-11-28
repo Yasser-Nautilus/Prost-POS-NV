@@ -257,3 +257,9 @@ Centralized discount computation with the following behavior:
 - `user.py`: users have a phone (required for drivers, migration v13) [#94]. The cashier slot 1-or-2 rule is enforced in `AuthService._validate_cashier_slot()`, not in the model [#93].
 - `financial.py`: expected cash is now ledger-backed — a `ledger_expected_cash` field set from `SUM(cash_ledger.amount_pt)` is authoritative, with the orders-based `cash_sales − total_expenses` kept only as a fallback; unpaid (pending) amounts are reported separately and are never deducted (H04) [#73]. `CASH_DROP` entries are booked at handover [#86]. The `cashier_name` shown in session lists is added in `features/financial/session_controller.py`, not here [#110].
 - `order.py`, `delivery.py`, `audit.py` changed for amendment line identity, business-day scoping and print audit details [#71, #104, #106, #107].
+
+---
+
+## Update 2026-11-28 (M8 tips, fix/expense-own-drawer branch, PR #114)
+
+- `order.py`: new `tip_amount` field — deliberately not part of `total`/`compute_total()`, never counted in a revenue report. `cashier_session.py`: new `LedgerEntryType.TIP_CASH` for a cash gratuity's own ledger line. Full detail in [`broast_pos/core/services/PROGRESS.md`](../services/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, finding M8.
