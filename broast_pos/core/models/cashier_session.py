@@ -31,6 +31,7 @@ class LedgerEntryType(str, Enum):
     HANDOVER_IN      = "HANDOVER_IN"       # (+) receives counted cash from previous session
     HANDOVER_OUT     = "HANDOVER_OUT"      # (−) hands counted cash to next session
     SALE_CASH        = "SALE_CASH"         # (+) cash payment collected for an order
+    TIP_CASH         = "TIP_CASH"          # (+) cash gratuity — excluded from revenue (M8)
     DRIVER_REMITTANCE = "DRIVER_REMITTANCE" # (+) driver hands over collected cash
     DRIVER_FEE_PAYOUT = "DRIVER_FEE_PAYOUT" # (−) delivery fee paid to driver (end of day)
     EXPENSE          = "EXPENSE"           # (−) expense paid from drawer

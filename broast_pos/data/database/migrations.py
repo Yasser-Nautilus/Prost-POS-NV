@@ -29,6 +29,9 @@ Migration history:
     v9 → v10: Reject new fractional order-item quantities.
     v10 → v11: Nullable audit actor for unauthenticated/system events.
     v11 → v12: Backfill only missing business dates from local opening dates.
+    v15 → v16: Add auth_throttle table (persisted login lockout, M5).
+    v16 → v17: Add orders.tip_amount + cash_ledger TIP_CASH entry type (M8).
+    v17 → v18: audit_log is append-only at the DB level (L8).
 """
 
 from __future__ import annotations
@@ -45,7 +48,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Version tracking (bumped when a new migration is added)
 # ---------------------------------------------------------------------------
-LATEST_VERSION = 15
+LATEST_VERSION = 18
 
 # ---------------------------------------------------------------------------
 # Path to the schema file (sibling of this module)
@@ -430,6 +433,33 @@ def _migrate_v12_to_v13(db: DatabaseConnection) -> None:
             db.execute("ALTER TABLE users ADD COLUMN phone TEXT")
 
 
+def _migrate_v16_to_v17(db: DatabaseConnection) -> None:
+    """M8: orders.tip_amount + a TIP_CASH ledger entry type.
+
+    tip_amount is a plain additive column. cash_ledger's entry_type CHECK
+    constraint is baked into the table at creation, so SQLite can't just
+    ALTER it — the table is rebuilt from the current schema.sql DDL (same
+    approach as v10→v11), data copied across, then _apply_schema recreates
+    its indexes/triggers (idempotent, safe to re-run).
+    """
+    order_cols = {row["name"] for row in db.fetch_all("PRAGMA table_info(orders)")}
+    with db.transaction():
+        if "tip_amount" not in order_cols:
+            db.execute("ALTER TABLE orders ADD COLUMN tip_amount REAL NOT NULL DEFAULT 0")
+
+        ledger_cols = [row["name"] for row in db.fetch_all("PRAGMA table_info(cash_ledger)")]
+        if ledger_cols:
+            schema = _SCHEMA_PATH.read_text(encoding="utf-8")
+            start = schema.index("CREATE TABLE IF NOT EXISTS cash_ledger (")
+            ddl = schema[start:schema.index(");", start) + 2].replace("cash_ledger", "cash_ledger_v17", 1)
+            names = ",".join(ledger_cols)
+            db.execute(ddl)
+            db.execute(f"INSERT INTO cash_ledger_v17 ({names}) SELECT {names} FROM cash_ledger")
+            db.execute("DROP TABLE cash_ledger")
+            db.execute("ALTER TABLE cash_ledger_v17 RENAME TO cash_ledger")
+    _apply_schema(db)
+
+
 # ---------------------------------------------------------------------------
 # Migration registry — maps from_version → migration function
 # NOTE: Must be defined AFTER all migration functions are declared.
@@ -449,4 +479,7 @@ _MIGRATIONS: dict = {
     12: _migrate_v12_to_v13,
     13: _apply_schema,
     14: _apply_schema,
+    15: _apply_schema,
+    16: _migrate_v16_to_v17,
+    17: _apply_schema,
 }

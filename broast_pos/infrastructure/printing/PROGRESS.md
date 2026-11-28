@@ -131,3 +131,18 @@ Loads printer configuration from `printers.json`.
 - Simulated printer mode (`PROST_PRINTER_SIMULATE=1`): jobs return `True` and write timestamped JSON to `printouts/` [#69].
 - `receipt_templates.py`: marked COPY receipts (unpaid/cancelled copies carry warnings and the original date); driver slips for trips [#106, #107].
 - `printer_config.py`: updated printer settings [#84].
+
+---
+
+## Update 2026-11-28 (M7: receipt content, fix/expense-own-drawer branch, in progress)
+
+- `receipt_templates.py`: all four customer receipt templates (dine-in, delivery, takeaway, pickup) now print the date/time on a normal first print, not only on a reprinted copy, and a Subtotal/Discount breakdown line (shown only when non-zero) above the final total. New shared helpers: `_format_invoice_number()` (combines the order's date with the per-day counter into a daily-unique number, e.g. `20261126-0007`, falling back to the bare counter without a usable date), `_print_order_number_and_time()`, `_print_totals_breakdown()`. `print_kitchen_ticket` is intentionally unchanged — it's an internal prep slip, not a customer receipt.
+- New `tests/test_regression_m7_receipt_content.py` (27 cases): invoice-number formatting/padding/fallback, date/time on every customer receipt variant (including a missing timestamp), subtotal/discount lines present only when non-zero, and the kitchen ticket's unaffected behaviour.
+- Full suite: 1,141 passed, 3 skipped on `dev` @ `00ae73d`. Ruff (`F,E9,I`) clean. Source: [[qa-audit-2026-11-26]] project memory, finding M7.
+
+---
+
+## Update 2026-11-28 (M8: tip receipt line, fix/expense-own-drawer branch, in progress)
+
+- `receipt_templates.py`: new `_print_tip_line()` prints "Tip: <amount>" right after Payment/Paid/Change, only when `order["tip_amount"]` is non-zero — deliberately not folded into `_print_totals_breakdown` (Subtotal/Discount), since a tip is not part of the bill. Wired into all four customer receipt templates.
+- Full suite: 1,160 passed, 3 skipped. Ruff (`F,E9,I`) clean. Source: [[qa-audit-2026-11-26]] project memory, finding M8.

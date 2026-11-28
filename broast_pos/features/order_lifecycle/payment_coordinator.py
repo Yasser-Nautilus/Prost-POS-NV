@@ -96,8 +96,12 @@ class PaymentCoordinator:
                 is_valid=True,
             )
 
-        # Cash — validate received amount
-        if amount_paid < total:
+        # Cash — validate received amount. Compare in whole piasters: binary
+        # floats can turn an exact cash amount (e.g. 0.10 + 0.20 EGP) into a
+        # value a cent below the total, which would wrongly reject it here.
+        total_pt = round(total * 100)
+        paid_pt = round(amount_paid * 100)
+        if paid_pt < total_pt:
             return PaymentResult(
                 method=method,
                 total=total,
@@ -107,7 +111,7 @@ class PaymentCoordinator:
                 error="المبلغ المدفوع أقل من الإجمالي",
             )
 
-        change = round(amount_paid - total, 2)
+        change = round((paid_pt - total_pt) / 100, 2)
         return PaymentResult(
             method=method,
             total=total,

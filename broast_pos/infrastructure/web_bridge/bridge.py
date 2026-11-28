@@ -1,5 +1,6 @@
 import json
 import logging
+import sqlite3
 from datetime import date, datetime
 from typing import Any
 
@@ -254,6 +255,7 @@ class POSBridge(QObject):
             "discount_amount": o.discount_amount,
             "discount_type": o.discount_type,
             "service_amount": o.service_amount,
+            "tip_amount": o.tip_amount,
             "total": o.total,
             "payment_method": o.payment_method.value if o.payment_method else None,
             "amount_paid": o.amount_paid,
@@ -388,8 +390,14 @@ class POSBridge(QObject):
                 return json.dumps({"success": True, "data": self._user_to_dict(u)})
 
             elif action == "get_all_users":
+                # L1: this is reachable before login (LoginView's tile picker),
+                # so it must never leak anything beyond what the tiles show —
+                # no phone numbers. Role stays: the tiles label it.
                 users = self._auth.get_all_users()
-                return json.dumps({"success": True, "data": [self._user_to_dict(u) for u in users]})
+                return json.dumps({"success": True, "data": [
+                    {k: v for k, v in self._user_to_dict(u).items() if k != "phone"}
+                    for u in users
+                ]})
 
             elif action == "verify_manager_pin":
                 m = self._auth.verify_pin(payload.get("pin", ""))
@@ -410,7 +418,13 @@ class POSBridge(QObject):
                     return json.dumps({"success": False, "error": "يتطلب صلاحيات مدير النظام"})
                 try:
                     role_str = payload.get("role", "cashier")
-                    role = UserRole(role_str)
+                    try:
+                        role = UserRole(role_str)
+                    except ValueError:
+                        # L6: UserRole(...) raises a raw English developer
+                        # message ("'superadmin' is not a valid UserRole") —
+                        # never surface that to the admin screen.
+                        return json.dumps({"success": False, "error": "الدور غير صحيح"})
                     if role == UserRole.ADMIN:
                         return json.dumps({"success": False, "error": "لا يمكن إنشاء مدير نظام آخر"})
                     user = self._auth.create_user(
@@ -432,7 +446,10 @@ class POSBridge(QObject):
                     return json.dumps({"success": False, "error": "يتطلب صلاحيات مدير النظام"})
                 try:
                     role_val = payload.get("role")
-                    role = UserRole(role_val) if role_val else None
+                    try:
+                        role = UserRole(role_val) if role_val else None
+                    except ValueError:
+                        return json.dumps({"success": False, "error": "الدور غير صحيح"})
                     if role == UserRole.ADMIN:
                         target = self._auth._users.get_by_id(payload.get("user_id"))
                         if target is None or target.role != UserRole.ADMIN:
@@ -903,6 +920,81 @@ class POSBridge(QObject):
                     return json.dumps({"success": False, "error": "فشل في طباعة تقرير الوردية"})
                 return json.dumps({"success": True})
 
+            elif action == "export_sales_csv":
+                # M10: CSV export of sales — Manager/Admin only, like the
+                # other financial report actions.
+                if not self._reports_ctrl or not self._current_user:
+                    return json.dumps({"success": False, "error": "يجب تسجيل الدخول أولاً"})
+                if not self._current_user.is_manager_or_above():
+                    return json.dumps({"success": False, "error": "يتطلب صلاحيات مدير"})
+                try:
+                    from broast_pos.operations.exports import write_sales_csv
+
+                    start_str = payload.get("start_date")
+                    end_str = payload.get("end_date")
+                    today = date.today()
+                    start = date.fromisoformat(start_str) if start_str else today
+                    end = date.fromisoformat(end_str) if end_str else today
+                    if end < start:
+                        return json.dumps({"success": False, "error": "تاريخ النهاية قبل تاريخ البداية"})
+                    csv_text = self._report.export_sales_csv(start, end)
+                    path = write_sales_csv(self._financial._financial._db.path, csv_text, start, end)
+                except ValueError:
+                    return json.dumps({"success": False, "error": "تاريخ غير صالح"})
+                return json.dumps({"success": True, "data": {"path": str(path)}})
+
+            elif action == "list_backups":
+                # M4/M10: admin-only, matches the hidden Users/Backups screen.
+                if not self._current_user or self._current_user.role.value != "admin":
+                    return json.dumps({"success": False, "error": "يتطلب صلاحيات مدير النظام"})
+                from broast_pos.operations.auto_backup import list_backups
+
+                files = list_backups(self._financial._financial._db.path)
+                data = [
+                    {
+                        "name": f.name,
+                        "path": str(f),
+                        "size_bytes": f.stat().st_size,
+                        "modified_at": datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="seconds"),
+                    }
+                    for f in files
+                ]
+                return json.dumps({"success": True, "data": data})
+
+            elif action == "create_backup_now":
+                # M4/M10: admin-only on-demand backup.
+                if not self._current_user or self._current_user.role.value != "admin":
+                    return json.dumps({"success": False, "error": "يتطلب صلاحيات مدير النظام"})
+                from broast_pos.config import get_backup_mirror_dir
+                from broast_pos.operations.auto_backup import run_backup
+
+                result = run_backup(
+                    self._financial._financial._db.path,
+                    reason="manual",
+                    mirror_dir=get_backup_mirror_dir(),
+                )
+                if result is None:
+                    return json.dumps({"success": False, "error": "فشل في إنشاء نسخة احتياطية"})
+                return json.dumps({"success": True, "data": {"path": str(result)}})
+
+            elif action == "restore_backup":
+                # M4: admin-only. Never overwrites the live database — always
+                # restores to a new, separate file the admin can then verify
+                # and switch to manually.
+                if not self._current_user or self._current_user.role.value != "admin":
+                    return json.dumps({"success": False, "error": "يتطلب صلاحيات مدير النظام"})
+                from broast_pos.operations.recovery import restore
+
+                source = payload.get("source_path")
+                destination = payload.get("destination_path")
+                if not source or not destination:
+                    return json.dumps({"success": False, "error": "المسار المصدر والهدف مطلوبان"})
+                try:
+                    result = restore(source, destination)
+                except (OSError, ValueError, RuntimeError, sqlite3.Error) as e:
+                    return json.dumps({"success": False, "error": f"فشل الاستعادة: {e}"})
+                return json.dumps({"success": True, "data": {"path": str(result)}})
+
             elif action == "get_printer_status":
                 # H14: visible readiness per printer — the UI can show a
                 # warning badge instead of only finding out on a failed print.
@@ -1134,6 +1226,7 @@ class POSBridge(QObject):
                 payment_method=payload.get("payment_method"),
                 amount_paid=payload.get("amount_paid", 0.0),
                 finalize=not payload.get("keep_open", False),
+                tip_amount=payload.get("tip_amount", 0.0) or 0.0,
             )
             if ok:
                 return json.dumps({"success": True, "message": msg,

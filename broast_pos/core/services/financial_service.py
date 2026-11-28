@@ -252,9 +252,12 @@ class FinancialService:
 
         # Daily automatic backup, after the close is committed. A backup
         # problem is logged and never undoes or blocks the day close.
+        from broast_pos.config import get_backup_mirror_dir
         from broast_pos.operations.auto_backup import run_day_close_backup
 
-        self.last_backup_path = run_day_close_backup(self._financial._db.path)
+        self.last_backup_path = run_day_close_backup(
+            self._financial._db.path, mirror_dir=get_backup_mirror_dir(),
+        )
 
         return saved
 
@@ -385,10 +388,10 @@ class FinancialService:
     def _record_expense_to_ledger(self, expense: CashTransaction) -> None:
         """Create a negative EXPENSE entry in the cash ledger.
 
-        Matches the expense to the current day's active drawer using the
-        existing ALL → COUNTER → other routing. With session accounting
-        configured, missing wiring or an open drawer is an error: the outer
-        transaction must roll back expense, ledger and audit together.
+        The entry goes to the open drawer owned by the booking user. With
+        session accounting configured, missing wiring or no own open drawer
+        is an error: the outer transaction must roll back expense, ledger and
+        audit together.
         """
         if self._ledger is None and self._sessions is None:
             return  # Explicit legacy mode — no session-based accounting.
@@ -403,24 +406,19 @@ class FinancialService:
 
         day_id = expense.shift_id
 
-        # Find an open session to attribute the expense to.
-        # Preference: ALL → COUNTER (expenses are typically counter ops).
-        session = None
-        open_sessions = self._sessions.get_open_sessions_for_day(day_id)
-        for s in open_sessions:
-            if s.station == Station.ALL:
-                session = s
-                break
+        # Cash leaves the drawer of the user who books the expense, never
+        # another user's drawer.
+        own = [
+            s for s in self._sessions.get_open_sessions_for_day(day_id)
+            if s.user_id == expense.user_id
+        ]
+        session = next(
+            (s for station in (Station.ALL, Station.COUNTER)
+             for s in own if s.station == station),
+            own[0] if own else None,
+        )
         if session is None:
-            for s in open_sessions:
-                if s.station == Station.COUNTER:
-                    session = s
-                    break
-        if session is None and open_sessions:
-            session = open_sessions[0]
-
-        if session is None:
-            raise ValueError("يجب فتح درج كاشير قبل تسجيل المصروف")
+            raise ValueError("يجب فتح درج الكاشير الخاص بك قبل تسجيل المصروف")
 
         amount_pt = round(expense.amount * 100)
         self._ledger.append(CashLedgerEntry(

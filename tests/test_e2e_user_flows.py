@@ -215,23 +215,23 @@ class TestFullUserSimulation:
         assert res["success"] is True
         assert res["data"]["role"] == "admin"
 
-        # Admin creates a Cashier user (PIN: "2222", slot 1)
+        # Admin creates a Cashier user (PIN: "4071", slot 1)
         res = client.call("create_user", {
             "username": "cashier_sara",
             "display_name": "سارة الكاشير",
             "role": "cashier",
-            "pin": "2222",
+            "pin": "4071",
             "cashier_slot": 1,
         })
         assert res["success"] is True
         cashier_id = res["data"]["id"]
 
-        # Admin creates a Delivery Driver (PIN: "3333", cashier_slot None)
+        # Admin creates a Delivery Driver (PIN: "6052", cashier_slot None)
         res = client.call("create_user", {
             "username": "driver_omar",
             "display_name": "عمر السائق",
             "role": "cashier",  # Role cashier with slot None acts as driver
-            "pin": "3333",
+            "pin": "6052",
             "cashier_slot": None,
             "phone": "01012345678",
         })
@@ -245,7 +245,7 @@ class TestFullUserSimulation:
         # ------------------------------------------------------------------
         # Step 2: Cashier Logs In & Opens Shift
         # ------------------------------------------------------------------
-        res = client.call("login", {"pin": "2222"})
+        res = client.call("login", {"pin": "4071"})
         assert res["success"] is True
         assert res["data"]["id"] == cashier_id
 
@@ -331,21 +331,21 @@ class TestFullUserSimulation:
         assert res["success"] is True
         assert res["data"].get("4") is not None
 
-        # Customer requests moving from Table 4 to Table 12
+        # Customer requests moving from Table 4 to Table 7
         # Load order by table first (cashier navigates to table)
         res = client.call("load_order_by_table", {"table_number": 4})
         assert res["success"] is True
         assert res["data"]["id"] == dine_in_order_id
 
-        # Change table to 12
-        res = client.call("change_table", {"table_number": 12})
+        # Change table to 7
+        res = client.call("change_table", {"table_number": 7})
         assert res["success"] is True
 
-        # Verify table 4 is freed and table 12 is occupied
+        # Verify table 4 is freed and table 7 is occupied
         res = client.call("get_table_state")
         assert res["success"] is True
         assert "4" not in res["data"]
-        assert "12" in res["data"]
+        assert "7" in res["data"]
 
         # Customer asks for the bill and pays 250.00 cash (bill: 235.00, change: 15.00)
         res = client.call("complete_payment", {
@@ -361,10 +361,10 @@ class TestFullUserSimulation:
         assert res["success"] is True
         assert res["data"] is None
 
-        # Table 12 is now free
+        # Table 7 is now free
         res = client.call("get_table_state")
         assert res["success"] is True
-        assert "12" not in res["data"]
+        assert "7" not in res["data"]
 
         # ------------------------------------------------------------------
         # Step 4: Takeaway Order Flow (With Voucher Discount & Card Payment)
@@ -571,6 +571,17 @@ class TestFullUserSimulation:
         assert res["success"] is True
         assert res["data"]["variance_egp"] == 0.0
 
+        # Cashier re-opens a drawer for the remainder of the shift (M6: an
+        # order can no longer be created without one).
+        res = client.call("session.open", {
+            "day_id": shift_id,
+            "user_id": cashier_id,
+            "station": "ALL",
+            "opening_float_egp": 0,
+        })
+        assert res["success"] is True
+        second_session_id = res["data"]["id"]
+
         # Start a new order on Table 8 and confirm it (open in-progress)
         res = client.call("new_order", {"order_type": "dine_in"})
         res = client.call("set_table", {"table_number": 8})
@@ -582,6 +593,16 @@ class TestFullUserSimulation:
         })
         res = client.call("confirm_order")
         open_order_id = res["data"]["order_id"]
+
+        # Close the drawer again now that the order is placed, so the
+        # shift-close guards below are reached (M6: a closed day needs
+        # every cashier session closed first). The table-8 order is still
+        # unpaid, so this second drawer has no cash movement of its own.
+        res = client.call("session.close", {
+            "session_id": second_session_id,
+            "counted_cash_egp": 0.0,
+        })
+        assert res["success"] is True
 
         # Attempt to close shift before printing summary -> MUST FAIL (Guard 1)
         res = client.call("close_shift", {"manager_pin": "1234"})
@@ -595,7 +616,7 @@ class TestFullUserSimulation:
         res = client.call("print_shift_summary")
         assert res["success"] is True
         client.call("logout")
-        res = client.call("login", {"pin": "2222"})
+        res = client.call("login", {"pin": "4071"})
         assert res["success"] is True
 
         # Now attempt to close shift while an order is open -> MUST FAIL (Guard 4: open orders)

@@ -107,13 +107,13 @@ def test_failed_audit_cannot_bypass_auth_or_leave_transaction(env, caplog):
 def test_create_user_records_real_admin_actor_and_no_credential_fields(env):
     _, db, call = env
     actor = call("login", {"pin": "1234"})
-    user = call("create_user", {"username": "audited", "display_name": "Audited", "role": "cashier", "pin": "987654", "cashier_slot": 1})
+    user = call("create_user", {"username": "audited", "display_name": "Audited", "role": "cashier", "pin": "947682", "cashier_slot": 1})
     row = db.fetch_one("SELECT * FROM audit_log WHERE event_type='user_created'")
     assert row["user_id"] == actor["id"] and row["entity_id"] == user["id"]
     assert row["entity_type"] == "user" and row["action"] == "User created"
     assert json.loads(row["details"]) == {"username": "audited", "role": "cashier", "cashier_slot": 1}
     saved = db.fetch_one("SELECT pin_hash,pin_salt FROM users WHERE id=?", (user["id"],))
-    for secret in ("987654", saved["pin_hash"], saved["pin_salt"]):
+    for secret in ("947682", saved["pin_hash"], saved["pin_salt"]):
         assert secret not in str(dict(row))
 
 
@@ -121,7 +121,7 @@ def test_failed_user_creation_audit_rolls_back_user(env):
     bridge, db, call = env
     call("login", {"pin": "1234"})
     with patch.object(bridge._auth._audit, "log", side_effect=sqlite3.OperationalError("audit unavailable")):
-        call("create_user", {"username": "rollback", "display_name": "Rollback", "role": "cashier", "pin": "987654"}, ok=False)
+        call("create_user", {"username": "rollback", "display_name": "Rollback", "role": "cashier", "pin": "947682"}, ok=False)
     assert db.fetch_one("SELECT id FROM users WHERE username='rollback'") is None
     assert not db.raw_connection.in_transaction
     assert db.fetch_one("SELECT count(*) n FROM audit_log WHERE event_type='user_created'")["n"] == 0
@@ -129,7 +129,7 @@ def test_failed_user_creation_audit_rolls_back_user(env):
 
 def test_creation_without_human_session_records_system_not_created_user(env):
     bridge, db, _ = env
-    user = bridge._auth.create_user("bootstrap", "Bootstrap", UserRole.MANAGER, "987654")
+    user = bridge._auth.create_user("bootstrap", "Bootstrap", UserRole.MANAGER, "947682")
     row = db.fetch_one("SELECT * FROM audit_log WHERE event_type='user_created'")
     assert row["user_id"] is None and row["user_name"] == "System"
     assert row["entity_id"] == user.id
@@ -137,8 +137,8 @@ def test_creation_without_human_session_records_system_not_created_user(env):
 
 def test_cashier_cannot_create_user_or_read_audit(env):
     bridge, _, call = env
-    bridge._auth.create_user("cash", "Cash", UserRole.CASHIER, "987654", cashier_slot=1)
-    call("login", {"pin": "987654"})
+    bridge._auth.create_user("cash", "Cash", UserRole.CASHIER, "947682", cashier_slot=1)
+    call("login", {"pin": "947682"})
     call("create_user", {"username": "blocked", "display_name": "Blocked", "role": "admin", "pin": "888888"}, ok=False)
     call("get_audit_logs", ok=False)
 

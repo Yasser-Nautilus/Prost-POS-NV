@@ -280,48 +280,37 @@ class TestH01CashPaymentBridge:
             f"Expected exactly 1 SALE_CASH, found {len(sale_cash_entries)}"
         )
 
-    def test_no_session_means_no_sale_cash(self, bridge, repos):
+    def test_no_session_means_order_is_rejected(self, bridge, repos):
         """
-        Ohne offene Cashier-Session schlägt die Barzahlung fehl und die
-        Bestellung bleibt unbezahlt (is_paid=False, kein SALE_CASH im Ledger).
+        Ohne offene Cashier-Session kann die Bestellung gar nicht erst
+        angelegt werden (M6-Fix) — vorher scheiterte nur die Zahlung,
+        jetzt scheitert bereits confirm_order. Kein SALE_CASH, keine
+        bezahlte Order.
         """
-        user = _login_admin(bridge)
-        user_id = user["id"]
+        user_id = _login_admin(bridge)["id"]
 
         # Open shift — but do NOT open a cashier session
         _open_shift(bridge, user_id)
 
-        # Create order
-        order_id = _create_takeaway_order(bridge)
-
-        # Pay cash
-        pay_resp = _dispatch(bridge, "complete_payment", {
-            "order_id": order_id,
-            "payment_method": "cash",
-            "amount_paid": 170.0,
+        resp = _dispatch(bridge, "new_order", {"order_type": "takeaway"})
+        assert resp["success"]
+        _dispatch(bridge, "add_item", {
+            "product_id": 1, "product_name": "تشيكن فرايز حار",
+            "unit_price": 70.0, "quantity": 1,
         })
-        # Payment fails because no session is open for this cashier
-        assert pay_resp["success"] is False
-        assert "لا توجد جلسة مفتوحة" in pay_resp.get("error", "")
 
-        # ── Assertion: Order remains unpaid ───────────────────────────
-        order = repos["order"].get_by_id(order_id)
-        assert order is not None
-        assert order.is_paid is False
-        assert order.status.value != "completed"
-
-        # ── Assertion: No SALE_CASH in ledger ─────────────────────────
-        ledger = repos["ledger"]
-        from broast_pos.core.models.cashier_session import LedgerEntryType
-        entry = ledger.get_entry_by_order(order_id, LedgerEntryType.SALE_CASH)
-        assert entry is None, "Without a cashier session there should be no SALE_CASH entry"
+        # confirm fails: no open cashier session for this user
+        confirm_resp = _dispatch(bridge, "confirm_order", {})
+        assert confirm_resp["success"] is False
+        assert "كاشير" in confirm_resp.get("error", "")
 
     def test_total_matches_100_plus_70(self, bridge):
         """
         Verify that the order total is exactly 100 + 70 = 170 EGP.
         """
         user = _login_admin(bridge)
-        _open_shift(bridge, user["id"])
+        shift = _open_shift(bridge, user["id"])
+        _open_session(bridge, shift["id"], user["id"])
 
         order_id = _create_takeaway_order(bridge)
 

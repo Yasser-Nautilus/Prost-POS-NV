@@ -59,7 +59,7 @@ def test_closing_the_day_triggers_the_backup(qapp, monkeypatch):
     from test_batch_workflow_e2e import _setup
     calls = []
     import broast_pos.operations.auto_backup as ab
-    monkeypatch.setattr(ab, "run_day_close_backup", lambda path: calls.append(path))
+    monkeypatch.setattr(ab, "run_day_close_backup", lambda path, **kw: calls.append(path))
     c, db, shift, _ = _setup(qapp)
     assert _close_day(c)["success"]
     assert len(calls) == 1

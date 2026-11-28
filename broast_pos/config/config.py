@@ -197,6 +197,16 @@ def get_initial_admin_pin() -> str | None:
     return pin if pin else None
 
 
+def get_backup_mirror_dir() -> str | None:
+    """M10: an optional second backup location off the restaurant's own
+    disk (a mounted USB drive, a synced Google Drive folder, ...), set via
+    ``BROAST_BACKUP_MIRROR_DIR``. ``None`` disables the mirror copy."""
+    value = os.getenv("BROAST_BACKUP_MIRROR_DIR")
+    if value is not None:
+        value = value.strip()
+    return value if value else None
+
+
 APP_VERSION: str = "1.0.0"
 ENVIRONMENT: str = get_environment()
 DEBUG: bool = is_debug()
@@ -212,6 +222,7 @@ PRINTER_SIMULATE: bool = os.getenv("PROST_PRINTER_SIMULATE", "0").strip() in ("1
 DEFAULT_TAX_RATE: float = 0.0               # No tax currently — configurable
 SERVICE_CHARGE_PCT: float = 0.0             # Service charge % on subtotal (0 = off)
 MAX_DISCOUNT_PERCENT: int = 100             # Safety cap — discount ≤ subtotal
+MAX_ITEM_QUANTITY: int = 99                 # Safety cap — quantity per order line
 DISCOUNT_TYPES: tuple[str, ...] = ("flat", "percent")
 ORDER_NUMBER_PREFIX: str = ""               # Optional invoice prefix
 TABLE_COUNT: int = 10                       # Dine-in table grid count

@@ -117,8 +117,10 @@ class DatabaseConnection:
         # --- Pragmas (order matters) ---
         conn.execute("PRAGMA journal_mode = WAL;")
         conn.execute("PRAGMA foreign_keys = ON;")
-        # Fsync only at critical moments — good balance of speed vs safety
-        conn.execute("PRAGMA synchronous = NORMAL;")
+        # M4: fsync every commit, not only at WAL checkpoints — a cash sale
+        # must survive a power cut, so durability wins over the small extra
+        # write latency.
+        conn.execute("PRAGMA synchronous = FULL;")
         # 2 MB page cache — keeps hot pages in memory
         conn.execute("PRAGMA cache_size = -2000;")
         # B-06: wait up to 5 seconds before raising OperationalError on a

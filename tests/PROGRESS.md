@@ -96,3 +96,56 @@ Based on file names, the test suite covers:
 - `test_h20_pin_change_sessions` and `test_expense_integrity` seed their second admin with `allow_second_admin=True`, because the service now refuses a second active admin (batch 6).
 
 ---
+
+## Update 2026-11-28 (QA audit fixes, fix/expense-own-drawer branch, in progress)
+
+- `test_expense_integrity.py`: 2 new cases — an expense never leaves another user's drawer, and a user's own drawer is used even when a different drawer would otherwise be preferred.
+- New `test_regression_m1_float_cash.py`: an exact cash payment built from fractional-EGP items (0.10 + 0.20) must be accepted, not rejected by binary float drift.
+- New `test_regression_m2_quantity_table_caps.py`: item quantity is capped at `MAX_ITEM_QUANTITY` (99), and a dine-in table number must be within `1..TABLE_COUNT`.
+- `test_e2e_user_flows.py::test_complete_restaurant_day_workflow`: table-move step changed from table 12 to table 7 — 12 is outside `TABLE_COUNT=10` and was never reachable from the real table grid; this was a pre-existing test gap, not a product fix.
+- Full suite: 1,084 passed, 3 skipped on `dev` @ `00ae73d`. Source: [[qa-audit-2026-11-26]] project memory.
+
+---
+
+## Update 2026-11-28 (M6: order requires open session, fix/expense-own-drawer branch, in progress)
+
+- `test_v2_phase2_sessions.py`: replaced `test_no_session_skips_routing_gracefully` with `test_no_session_rejects_order` and `test_other_users_open_session_does_not_count`, matching the new `_enforce_station_routing` contract (raise, not silent skip).
+- `test_regression_h01_cash_payment.py`: `test_no_session_means_no_sale_cash` rewritten to `test_no_session_means_order_is_rejected` — order creation itself now fails, not just payment; `test_total_matches_100_plus_70` now opens a session first.
+- `test_durable_parking.py`, `test_transaction_integrity.py`, `test_customer_workflow_integrity.py`: added a `session.open` call to shared test setup/fixtures (12 tests affected, none testing session behavior itself).
+- `test_e2e_user_flows.py::test_complete_restaurant_day_workflow`: the cashier reopens a drawer for the table-8 order after closing the first one, and closes it again before the shift-close guard checks — both now required since a drawer-less order is rejected and a closed day needs every session closed.
+- Full suite: 1,085 passed, 3 skipped on `dev` @ `00ae73d`. Ruff (`F,E9,I`) clean. Source: [[qa-audit-2026-11-26]] project memory, finding M6.
+
+---
+
+## Update 2026-11-28 (M4/M10 data safety + M5/L3 PIN policy, fix/expense-own-drawer branch, in progress)
+
+- New `test_regression_m4_data_safety.py` (9 cases: synchronous=FULL, hourly backup + mirror copy, missing-mirror-dir doesn't fail the backup, `list_backups` ordering, bridge role guards for the 4 new backup/export actions, CSV header, restore never overwriting an existing destination) and `test_regression_m5_pin_policy.py` (16 cases: trivial-PIN rejection for cashier and manager, non-trivial repeated-pair PINs accepted, manager 6-digit minimum, promotion-time check, lockout persistence across a fresh `AuthService` instance on the same DB, the `auth_throttle` row, lockout clearing on success, in-memory fallback for mock repos).
+- The PIN policy change (M5) had wide fallout: ~130 test failures/errors across the suite from shared fixtures that created users with trivial or (for managers) too-short PINs incidentally — not testing PIN policy itself. Fixed with mechanical PIN-literal swaps across `test_qa_findings.py`, `test_h20_pin_change_sessions.py`, `test_visible_trip_slips.py`, `test_batch_workflow_e2e.py` (and its dependents `test_driver_business_day.py`, `test_visible_flows_extended.py`), `test_auth_audit_integrity.py`, `test_user_admin_menu_batch.py`, `test_ux_parity_batch.py`, `test_e2e_user_flows.py`, `test_b08_auth_hardening.py`, `test_b13_pin_salt.py`, `test_customer_workflow_integrity.py`, `test_duplicate_names.py`, `test_expense_integrity.py`, `test_durable_parking.py`, `test_blind_count_disclosure.py`, `test_input_boundary_integrity.py` — no behavior changes to what those tests actually check.
+- `test_v2_phase1_schema.py`, `test_customer_workflow_integrity.py`, `test_driver_business_day.py`, `test_durable_parking.py`, `test_table_occupancy_integrity.py`: hardcoded `schema_version == 15` updated to `16` (migration v16, the new `auth_throttle` table).
+- Full suite: 1,114 passed, 3 skipped on `dev` @ `00ae73d`. Ruff (`F,E9,I`) clean. Source: [[qa-audit-2026-11-26]] project memory, findings M4/M5/M10/L3.
+
+---
+
+## Update 2026-11-28 (M7: receipt content, fix/expense-own-drawer branch, in progress)
+
+- New `test_regression_m7_receipt_content.py` (27 cases): `_format_invoice_number` combines date + counter into a daily-unique number (padding, fallback without a usable date), every customer receipt template (dine-in/delivery/takeaway/pickup) prints date/time and, when non-zero, subtotal/discount lines, and the kitchen ticket stays unaffected.
+- Full suite: 1,141 passed, 3 skipped on `dev` @ `00ae73d`. Ruff (`F,E9,I`) clean. Source: [[qa-audit-2026-11-26]] project memory, finding M7.
+
+---
+
+## Update 2026-11-28 (M8: refund after completion + tips, fix/expense-own-drawer branch, in progress)
+
+- New `test_regression_m8_refund_after_completion.py` (7 cases): a paid COMPLETED order can be cancelled with manager PIN + reason and gets a reversing ledger entry; still rejected without a valid PIN, without a reason, if already cancelled, or if `OUT_FOR_DELIVERY`; audit log correctly flags `was_completed` true/false.
+- New `test_regression_m8_tips.py` (12 cases): a cash tip posts a distinct `TIP_CASH` ledger entry and is included in the drawer balance but excluded from the revenue-only `SALE_CASH` sum; no tip → no `TIP_CASH` row; a card tip is tracked on the order but never enters the cash ledger; negative tips rejected; tip locked once paid; insufficient cash for bill+tip rejected; the receipt prints a dedicated "Tip:" line (never folded into Subtotal/Discount) on all four customer receipt types, only when non-zero; a v16→v17 migration test (existing `cash_ledger` rows survive, a new `TIP_CASH` entry works afterward).
+- Hardcoded `schema_version == 16` (6 call sites across `test_customer_workflow_integrity.py`, `test_driver_business_day.py`, `test_durable_parking.py` ×2, `test_table_occupancy_integrity.py`, `test_v2_phase1_schema.py`) updated to `17` for migration v17 (`orders.tip_amount` + `cash_ledger` TIP_CASH). `test_v2_phase1_schema.py::test_ledger_entry_type_has_all_types` updated to include `TIP_CASH`.
+- Full suite: 1,160 passed, 3 skipped. Ruff (`F,E9,I`) clean. Source: [[qa-audit-2026-11-26]] project memory, finding M8.
+
+---
+
+## Update 2026-11-28 (L1/L5/L6/L8, fix/expense-own-drawer branch, in progress)
+
+- New `test_regression_l_findings.py` (12 cases): `get_all_users` excludes `phone` but keeps `role` before login (L1); a second cashier cannot take an already-occupied `cashier_slot`, can take a free one, the admin's own default slot=1 doesn't block a cashier from using slot 1, a freed slot can be reassigned, and `update_user` is likewise guarded (L5); `create_user`/`update_user` with an invalid role string return a plain `"الدور غير صحيح"` instead of the raw enum error, and the PIN-collision message no longer names "another user" (L6); direct `UPDATE`/`DELETE` on `audit_log` both raise `sqlite3.IntegrityError`, and an existing v17 DB migrates cleanly to v18 with the triggers active (L8). L4 has no dedicated test here — it's a frontend-only fix; the backend rejection path it relies on is already covered elsewhere.
+- Hardcoded `schema_version == 17` (same 6 call sites as the v16→v17 bump, plus `test_regression_m8_tips.py`'s own migration test) updated to `18` for migration v18 (`audit_log` append-only triggers).
+- Full suite: 1,172 passed, 3 skipped. Ruff (`F,E9,I`) clean. Source: [[qa-audit-2026-11-26]] project memory, findings L1/L5/L6/L8.
+
+---

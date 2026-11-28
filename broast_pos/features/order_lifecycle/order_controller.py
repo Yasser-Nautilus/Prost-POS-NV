@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from broast_pos.config import MAX_ITEM_QUANTITY
 from broast_pos.core.models.audit import AuditEventType
 from broast_pos.core.models.order import (
     Order,
@@ -183,11 +184,20 @@ class OrderController:
         # Check if already in order
         for item in self._current_order.items:
             if item.product_id == product_id and item.notes == notes:
-                item.quantity += quantity
+                new_quantity = item.quantity + quantity
+                if new_quantity > MAX_ITEM_QUANTITY:
+                    raise ValueError(
+                        f"الكمية لا يمكن أن تتجاوز {MAX_ITEM_QUANTITY} للصنف الواحد"
+                    )
+                item.quantity = new_quantity
                 self._recalc_totals()
                 self._notify_order_changed()
                 return
 
+        if quantity > MAX_ITEM_QUANTITY:
+            raise ValueError(
+                f"الكمية لا يمكن أن تتجاوز {MAX_ITEM_QUANTITY} للصنف الواحد"
+            )
         item = OrderItem(
             product_id=product_id,
             product_name=product.name,
@@ -210,7 +220,12 @@ class OrderController:
         if self._current_order.is_paid:
             raise ValueError("لا يمكن تعديل كمية عناصر طلب مدفوع")
         if 0 <= index < len(self._current_order.items):
-            self._current_order.items[index].quantity += delta
+            new_quantity = self._current_order.items[index].quantity + delta
+            if new_quantity > MAX_ITEM_QUANTITY:
+                raise ValueError(
+                    f"الكمية لا يمكن أن تتجاوز {MAX_ITEM_QUANTITY} للصنف الواحد"
+                )
+            self._current_order.items[index].quantity = new_quantity
             if self._current_order.items[index].quantity <= 0:
                 self._current_order.items.pop(index)
             self._recalc_totals()
@@ -532,6 +547,7 @@ class OrderController:
         payment_method: str,
         amount_paid: float,
         finalize: bool = True,
+        tip_amount: float = 0.0,
     ) -> tuple[bool, str]:
         """Process payment and print receipt.
 
@@ -541,6 +557,8 @@ class OrderController:
             amount_paid: Amount received from customer.
             finalize: When False the order is paid but stays active (takeaway —
                 it is auto-closed once its pickup window elapses).
+            tip_amount: M8 — gratuity on top of the bill, tracked separately
+                from `total` and never counted as revenue.
 
         Returns:
             (success, message)
@@ -557,6 +575,7 @@ class OrderController:
                 actor_id=actor_id,
                 actor_name=actor_name,
                 finalize=finalize,
+                tip_amount=tip_amount,
             )
         except Exception as exc:
             return False, f"فشل في الدفع: {exc}", True
@@ -564,7 +583,7 @@ class OrderController:
         # Print customer receipt (never blocks payment — only informs)
         order_dict = self._order_to_dict(completed)
         order_dict["amount_paid"] = amount_paid
-        order_dict["change_given"] = max(0, amount_paid - completed.total)
+        order_dict["change_given"] = max(0, amount_paid - completed.total - completed.tip_amount)
         receipt_ok = bool(self._print.on_order_completed(order_dict, self._cashier_slot))
 
         # Free table if dine-in
@@ -1015,8 +1034,11 @@ class OrderController:
             "driver_name": getattr(order, "driver_name", ""),
             "delivery_fee": order.delivery_fee or 0,
             "service_amount": getattr(order, "service_amount", 0),
+            "subtotal": order.subtotal or 0,
             "discount_amount": order.discount_amount or 0,
             "total": order.total or 0,
+            "tip_amount": order.tip_amount or 0,
+            "created_at": order.created_at,
             "payment_method": order.payment_method.value if order.payment_method else "",
             "amount_paid": order.amount_paid or 0,
             "change_given": order.change_given or 0,

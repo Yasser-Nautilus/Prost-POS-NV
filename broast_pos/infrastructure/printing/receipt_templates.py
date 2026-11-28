@@ -93,6 +93,49 @@ def _print_copy_label(printer: EscPosPrinter, order: dict[str, Any]) -> bool:
     return ok
 
 
+def _format_invoice_number(order: dict[str, Any]) -> str:
+    """M7: a daily-unique receipt number (e.g. ``20261126-0007``), not just
+    the bare counter — the counter alone repeats every day."""
+    invoice_no = order.get("invoice_no") or 0
+    created_at = str(order.get("created_at") or "")
+    date_part = created_at[:10].replace("-", "")
+    if len(date_part) == 8 and date_part.isdigit():
+        return f"{date_part}-{int(invoice_no):04d}"
+    return str(invoice_no)
+
+
+def _print_order_number_and_time(printer: EscPosPrinter, order: dict[str, Any]) -> bool:
+    """M7: every receipt — not only reprinted copies — shows its unique
+    number and the date/time it was created."""
+    ok = printer.print_text(f"Order NO: {_format_invoice_number(order)}")
+    created_at = order.get("created_at")
+    if created_at:
+        ok &= printer.print_text(str(created_at))
+    return ok
+
+
+def _print_totals_breakdown(printer: EscPosPrinter, order: dict[str, Any]) -> bool:
+    """M7: show subtotal and the discount actually applied, not only the
+    final total — the customer could not otherwise see what was deducted."""
+    ok = True
+    subtotal = order.get("subtotal", 0)
+    if subtotal:
+        ok &= printer.print_text(f"Subtotal:             {_fmt_money(subtotal)}")
+    discount = order.get("discount_amount", 0)
+    if discount:
+        ok &= printer.print_text(f"Discount:            -{_fmt_money(discount)}")
+    return ok
+
+
+def _print_tip_line(printer: EscPosPrinter, order: dict[str, Any]) -> bool:
+    """M8: the gratuity, printed on its own line after Paid/Change — never
+    folded into the Subtotal/Discount/Total breakdown, which is revenue."""
+    tip = order.get("tip_amount", 0)
+    if not tip:
+        return True
+    return printer.print_text(f"Tip:               {_fmt_money(tip)}")
+
+
 def _print_footer(printer: EscPosPrinter, brand: dict[str, str]) -> bool:
     """Print the branded footer + cut line. Returns True iff every line printed."""
     ok = printer.print_line("-", LINE_WIDTH)
@@ -171,12 +214,13 @@ def print_dinein_receipt(printer: EscPosPrinter, order: dict[str, Any]) -> bool:
 
     ok &= printer.print_text(f"Dine IN                Station: {order.get('cashier_slot', '')}")
     ok &= printer.print_text(f"Cashier: {order.get('cashier_name', '')}      Table: {order.get('table_no', '')}")
-    ok &= printer.print_text(f"Order NO: {order.get('invoice_no', '')}")
+    ok &= _print_order_number_and_time(printer, order)
     ok &= printer.print_line("-", LINE_WIDTH)
 
     ok &= _print_items_table(printer, order.get("items", []), show_prices=True)
 
     ok &= printer.print_line("-", LINE_WIDTH)
+    ok &= _print_totals_breakdown(printer, order)
     service = order.get("service_amount", 0)
     if service:
         ok &= printer.print_text(f"Service:              {_fmt_money(service)}")
@@ -190,6 +234,7 @@ def print_dinein_receipt(printer: EscPosPrinter, order: dict[str, Any]) -> bool:
     ok &= printer.print_text(f"Payment:           {payment}")
     ok &= printer.print_text(f"Paid:              {_fmt_money(order.get('amount_paid', 0))}")
     ok &= printer.print_text(f"Change:            {_fmt_money(order.get('change_given', 0))}")
+    ok &= _print_tip_line(printer, order)
 
     ok &= _print_footer(printer, brand)
     ok &= printer.cut()
@@ -207,7 +252,8 @@ def print_delivery_receipt(printer: EscPosPrinter, order: dict[str, Any]) -> boo
     ok &= _print_copy_label(printer, order)
 
     ok &= printer.print_text(f"Delivery               Station: {order.get('cashier_slot', '')}")
-    ok &= printer.print_text(f"Cashier: {order.get('cashier_name', '')}     Order: #{order.get('invoice_no', '')}")
+    ok &= printer.print_text(f"Cashier: {order.get('cashier_name', '')}")
+    ok &= _print_order_number_and_time(printer, order)
     ok &= printer.print_line("-", LINE_WIDTH)
 
     # Customer info
@@ -221,6 +267,7 @@ def print_delivery_receipt(printer: EscPosPrinter, order: dict[str, Any]) -> boo
     ok &= _print_items_table(printer, order.get("items", []), show_prices=True)
 
     ok &= printer.print_line("-", LINE_WIDTH)
+    ok &= _print_totals_breakdown(printer, order)
     service = order.get("service_amount", 0)
     if service:
         ok &= printer.print_text(f"Service:              {_fmt_money(service)}")
@@ -242,6 +289,7 @@ def print_delivery_receipt(printer: EscPosPrinter, order: dict[str, Any]) -> boo
     if not slip:
         ok &= printer.print_text(f"Paid:              {_fmt_money(order.get('amount_paid', 0))}")
         ok &= printer.print_text(f"Change:            {_fmt_money(order.get('change_given', 0))}")
+    ok &= _print_tip_line(printer, order)
 
     ok &= _print_footer(printer, brand)
     ok &= printer.cut()
@@ -263,12 +311,14 @@ def print_takeaway_receipt(printer: EscPosPrinter, order: dict[str, Any]) -> boo
 
     ok &= printer.print_text("** TAKEAWAY — انتظار **", align="center", bold=True)
     ok &= printer.print_text(f"Takeaway               Station: {order.get('cashier_slot', '')}")
-    ok &= printer.print_text(f"Cashier: {order.get('cashier_name', '')}     Order: #{order.get('invoice_no', '')}")
+    ok &= printer.print_text(f"Cashier: {order.get('cashier_name', '')}")
+    ok &= _print_order_number_and_time(printer, order)
     ok &= printer.print_line("-", LINE_WIDTH)
 
     ok &= _print_items_table(printer, order.get("items", []), show_prices=True)
 
     ok &= printer.print_line("-", LINE_WIDTH)
+    ok &= _print_totals_breakdown(printer, order)
     service = order.get("service_amount", 0)
     if service:
         ok &= printer.print_text(f"Service:              {_fmt_money(service)}")
@@ -282,6 +332,7 @@ def print_takeaway_receipt(printer: EscPosPrinter, order: dict[str, Any]) -> boo
     ok &= printer.print_text(f"Payment:           {payment}")
     ok &= printer.print_text(f"Paid:              {_fmt_money(order.get('amount_paid', 0))}")
     ok &= printer.print_text(f"Change:            {_fmt_money(order.get('change_given', 0))}")
+    ok &= _print_tip_line(printer, order)
 
     ok &= _print_footer(printer, brand)
     ok &= printer.cut()
@@ -304,7 +355,8 @@ def print_pickup_receipt(printer: EscPosPrinter, order: dict[str, Any]) -> bool:
 
     ok &= printer.print_text("** PICKUP — استلام من المحل **", align="center", bold=True)
     ok &= printer.print_text(f"Pickup                 Station: {order.get('cashier_slot', '')}")
-    ok &= printer.print_text(f"Cashier: {order.get('cashier_name', '')}     Order: #{order.get('invoice_no', '')}")
+    ok &= printer.print_text(f"Cashier: {order.get('cashier_name', '')}")
+    ok &= _print_order_number_and_time(printer, order)
     ok &= printer.print_line("-", LINE_WIDTH)
 
     ok &= printer.print_text(f"العميل:   {order.get('customer_name', '')}")
@@ -314,6 +366,7 @@ def print_pickup_receipt(printer: EscPosPrinter, order: dict[str, Any]) -> bool:
     ok &= _print_items_table(printer, order.get("items", []), show_prices=True)
 
     ok &= printer.print_line("-", LINE_WIDTH)
+    ok &= _print_totals_breakdown(printer, order)
     service = order.get("service_amount", 0)
     if service:
         ok &= printer.print_text(f"Service:              {_fmt_money(service)}")
@@ -327,6 +380,7 @@ def print_pickup_receipt(printer: EscPosPrinter, order: dict[str, Any]) -> bool:
     ok &= printer.print_text(f"Payment:           {payment}")
     ok &= printer.print_text(f"Paid:              {_fmt_money(order.get('amount_paid', 0))}")
     ok &= printer.print_text(f"Change:            {_fmt_money(order.get('change_given', 0))}")
+    ok &= _print_tip_line(printer, order)
 
     ok &= _print_footer(printer, brand)
     ok &= printer.cut()

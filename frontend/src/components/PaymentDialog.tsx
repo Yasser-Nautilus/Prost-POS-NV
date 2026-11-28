@@ -7,7 +7,7 @@ interface PaymentDialogProps {
   onClose: () => void;
   total: number;
   orderType?: string;
-  onConfirm: (method: string, amountPaid: number, change: number) => void | Promise<void>;
+  onConfirm: (method: string, amountPaid: number, change: number, tipAmount: number) => void | Promise<void>;
   onConfirmSplit?: (parts: { method: string; amount: number }[], cashReceived: number) => void | Promise<void>;
 }
 
@@ -39,15 +39,20 @@ export const PaymentDialog: React.FC<PaymentDialogProps> = ({
   const [method, setMethod] = useState("cash");
   const [cashReceived, setCashReceived] = useState("");
   const [change, setChange] = useState(0);
+  // M8: optional gratuity, kept out of the bill total — tracked and reported
+  // separately so it is never counted as revenue.
+  const [tipInput, setTipInput] = useState("");
+  const tipAmount = Math.max(0, parseFloat(tipInput) || 0);
+  const dueTotal = total + tipAmount;
 
   useEffect(() => {
     const received = parseFloat(cashReceived) || 0;
-    if (received >= total) {
-      setChange(received - total);
+    if (received >= dueTotal) {
+      setChange(received - dueTotal);
     } else {
       setChange(0);
     }
-  }, [cashReceived, total]);
+  }, [cashReceived, dueTotal]);
 
   // CHANGED: reset payment inputs every time the dialog opens, so the previous
   // payment's amount/method doesn't carry over to the next order (e.g. 250 paid
@@ -61,6 +66,7 @@ export const PaymentDialog: React.FC<PaymentDialogProps> = ({
       setSplitMode(false);
       setRows([]);
       setCashGiven("");
+      setTipInput("");
     }
   }, [isOpen]);
 
@@ -112,17 +118,17 @@ export const PaymentDialog: React.FC<PaymentDialogProps> = ({
   };
 
   const handlePayConfirm = () => {
-    const received = method === "cash" ? Number(cashReceived) : total;
+    const received = method === "cash" ? Number(cashReceived) : dueTotal;
     if (method === "cash" && (!cashReceived.trim() || !Number.isFinite(received) || received < 0)) {
       alert("أدخل المبلغ النقدي المستلم");
       return;
     }
-    if (method === "cash" && received < total) {
-      alert("المبلغ المدفوع أقل من إجمالي الطلب");
+    if (method === "cash" && received < dueTotal) {
+      alert("المبلغ المدفوع أقل من إجمالي الطلب والإكرامية");
       return;
     }
-    const finalChange = method === "cash" ? (received - total) : 0;
-    void submit(() => onConfirm(method, received, finalChange));
+    const finalChange = method === "cash" ? (received - dueTotal) : 0;
+    void submit(() => onConfirm(method, received, finalChange, tipAmount));
   };
 
   // CHANGED: press Enter to confirm the payment
@@ -137,7 +143,7 @@ export const PaymentDialog: React.FC<PaymentDialogProps> = ({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, method, cashReceived, total, splitMode, rows, cashGiven]);
+  }, [isOpen, method, cashReceived, total, dueTotal, tipAmount, splitMode, rows, cashGiven]);
 
   if (!isOpen) return null;
 
@@ -180,7 +186,7 @@ export const PaymentDialog: React.FC<PaymentDialogProps> = ({
                 disabled={orderType === "delivery"}
                 onClick={() => {
                   setMethod("visa");
-                  setCashReceived(total.toString());
+                  setCashReceived(dueTotal.toString());
                 }}
                 className={`py-4 rounded-2xl border font-bold flex flex-col items-center justify-center gap-2 transition-all ${
                   orderType === "delivery"
@@ -197,7 +203,7 @@ export const PaymentDialog: React.FC<PaymentDialogProps> = ({
                 type="button"
                 onClick={() => {
                   setMethod("online");
-                  setCashReceived(total.toString());
+                  setCashReceived(dueTotal.toString());
                 }}
                 className={`py-4 rounded-2xl border font-bold flex flex-col items-center justify-center gap-2 transition-all ${
                   method === "online"
@@ -209,6 +215,21 @@ export const PaymentDialog: React.FC<PaymentDialogProps> = ({
                 <span>دفع أونلاين</span>
               </button>
             </div>
+
+            {/* M8: optional tip — on top of the bill, never mixed into it */}
+            {!splitMode && (
+              <div className="flex items-center gap-2 text-sm mb-4">
+                <label htmlFor="tip-amount" className="text-gray-400">إكرامية (اختياري):</label>
+                <input
+                  id="tip-amount"
+                  type="number" step="0.01" min="0" value={tipInput}
+                  onChange={(e) => setTipInput(e.target.value)}
+                  placeholder="0"
+                  className="w-24 bg-brand-card border border-brand-border/50 rounded-lg p-1.5 text-white font-mono text-left"
+                />
+                <span className="text-gray-500">ج.م</span>
+              </div>
+            )}
 
             {onConfirmSplit && orderType !== "delivery" && !splitMode && (
               <button
@@ -288,9 +309,9 @@ export const PaymentDialog: React.FC<PaymentDialogProps> = ({
                 <div>
                   <label className="text-gray-400 text-sm block mb-1">فئات سريعة:</label>
                   <div className="flex gap-2">
-                    {[total, 50, 100, 200, 500].map((amt) => {
+                    {[dueTotal, 50, 100, 200, 500].map((amt) => {
                       const roundedAmt = Math.ceil(amt);
-                      if (roundedAmt < total && amt !== total) return null;
+                      if (roundedAmt < dueTotal && amt !== dueTotal) return null;
                       return (
                         <button
                           key={amt}
@@ -316,7 +337,7 @@ export const PaymentDialog: React.FC<PaymentDialogProps> = ({
               className="w-full h-16 disabled:opacity-40 disabled:cursor-not-allowed rounded-2xl bg-brand-teal text-white hover:bg-opacity-90 font-bold text-xl flex items-center justify-center gap-2 active:translate-y-0.5 shadow-lg btn-hover-active"
             >
               <Check size={24} />
-              إنهاء وتأكيد الدفع ({total.toFixed(2)} ج.م)
+              إنهاء وتأكيد الدفع ({(splitMode ? total : dueTotal).toFixed(2)} ج.م)
               <span className="flex items-center gap-1 text-sm font-semibold opacity-80 bg-white/15 px-2 py-1 rounded-lg">
                 <CornerDownLeft size={16} />
                 Enter
@@ -341,6 +362,12 @@ export const PaymentDialog: React.FC<PaymentDialogProps> = ({
               <span>إجمالي الطلب:</span>
               <span className="text-xl font-bold text-white">{total.toFixed(2)} ج.م</span>
             </div>
+            {!splitMode && tipAmount > 0 && (
+              <div className="flex justify-between items-center text-gray-400">
+                <span>إكرامية:</span>
+                <span className="text-xl font-bold text-white">{tipAmount.toFixed(2)} ج.م</span>
+              </div>
+            )}
             {splitMode && (
               <>
                 <div className="flex justify-between items-center text-gray-400">
@@ -399,7 +426,7 @@ export const PaymentDialog: React.FC<PaymentDialogProps> = ({
             <div className="flex-1 flex flex-col justify-center items-center text-center p-8 border-2 border-dashed border-brand-border/50 rounded-2xl">
               <CreditCard size={48} className="text-brand-red mb-3 animate-pulse" />
               <p className="text-gray-300 font-medium">سيتم تحصيل كامل المبلغ</p>
-              <p className="text-3xl font-black text-white mt-2">{total.toFixed(2)} ج.م</p>
+              <p className="text-3xl font-black text-white mt-2">{dueTotal.toFixed(2)} ج.م</p>
             </div>
           )}
         </div>

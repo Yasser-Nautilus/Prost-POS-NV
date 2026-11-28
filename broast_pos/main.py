@@ -301,6 +301,18 @@ def main() -> int:
     takeaway_timer.timeout.connect(lambda: order_service.auto_complete_expired_takeaways())
     takeaway_timer.start(60_000)
 
+    # M10: hourly database backup, on top of the day-close backup, so a
+    # crash mid-shift loses at most an hour of sales instead of a whole day.
+    def _run_hourly_backup() -> None:
+        from broast_pos.config import get_backup_mirror_dir
+        from broast_pos.operations.auto_backup import run_hourly_backup
+
+        run_hourly_backup(config.DATABASE_PATH, mirror_dir=get_backup_mirror_dir())
+
+    hourly_backup_timer = QTimer(shell)
+    hourly_backup_timer.timeout.connect(_run_hourly_backup)
+    hourly_backup_timer.start(60 * 60_000)
+
     logger.info("Application ready — showing modernized QWebEngineView Web UI shell")
     return app.exec()
 

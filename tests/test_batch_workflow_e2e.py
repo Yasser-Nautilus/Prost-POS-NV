@@ -17,15 +17,15 @@ def _setup(qapp):
     c = POSUserClient(bridge)
     assert c.call("login", {"pin": "1234"})["success"]
     cashier = c.call("create_user", {"username": "sara", "display_name": "سارة", "role": "cashier",
-                                     "pin": "2222", "cashier_slot": 1})["data"]["id"]
+                                     "pin": "4071", "cashier_slot": 1})["data"]["id"]
     drivers = []
-    for i, pin in enumerate(("3333", "4444")):
+    for i, pin in enumerate(("6052", "7083")):
         r = c.call("create_user", {"username": f"drv{i}", "display_name": f"سائق {i}", "role": "cashier",
                                    "pin": pin, "cashier_slot": None, "phone": f"0101234567{i}"})
         assert r["success"], r
         drivers.append(r["data"]["id"])
     c.call("logout")
-    assert c.call("login", {"pin": "2222"})["success"]
+    assert c.call("login", {"pin": "4071"})["success"]
     shift = c.call("open_shift")["data"]["id"]
     sess = c.call("session.open", {"day_id": shift, "user_id": cashier, "station": "ALL",
                                    "opening_float_egp": 500.0})
@@ -89,7 +89,7 @@ def test_day_settlement_books_fee_expense_once_and_close_checks_out_drivers(qapp
     assert n == 1
 
     # Item 11: a new shift starts from zero (invoice #1, no expenses)
-    c.call("logout"); c.call("login", {"pin": "2222"})
+    c.call("logout"); c.call("login", {"pin": "4071"})
     assert c.call("open_shift")["success"]
     assert c.call("get_expenses")["data"] == []
     assert c.call("new_order", {"order_type": "takeaway"})["success"]

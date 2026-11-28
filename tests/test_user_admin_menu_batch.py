@@ -31,13 +31,13 @@ def env():
 
 def test_cannot_create_second_admin(env):
     _, _, call = env
-    res = call("create_user", {"username": "a2", "display_name": "A2", "role": "admin", "pin": "5678"})
+    res = call("create_user", {"username": "a2", "display_name": "A2", "role": "admin", "pin": "572819"})
     assert res["success"] is False
 
 
 def test_cannot_promote_to_admin(env):
     bridge, _, call = env
-    u = bridge._auth.create_user("c1", "C1", UserRole.CASHIER, "4321", cashier_slot=1)
+    u = bridge._auth.create_user("c1", "C1", UserRole.CASHIER, "709214", cashier_slot=1)
     res = call("update_user", {"user_id": u.id, "role": "admin"})
     assert res["success"] is False
 
@@ -53,7 +53,7 @@ def test_driver_can_be_created_without_pin_from_ui(env):
 
 def test_reactivate_deactivated_user(env):
     bridge, _, call = env
-    u = bridge._auth.create_user("c2", "C2", UserRole.CASHIER, "4321", cashier_slot=1)
+    u = bridge._auth.create_user("c2", "C2", UserRole.CASHIER, "709214", cashier_slot=1)
     assert call("deactivate_user", {"user_id": u.id})["success"]
     assert bridge._auth._users.get_by_id(u.id).is_active is False
     assert call("update_user", {"user_id": u.id, "is_active": True})["success"]
@@ -62,14 +62,14 @@ def test_reactivate_deactivated_user(env):
 
 def test_delete_user_without_history(env):
     bridge, _, call = env
-    u = bridge._auth.create_user("c3", "C3", UserRole.CASHIER, "4321", cashier_slot=1)
+    u = bridge._auth.create_user("c3", "C3", UserRole.CASHIER, "709214", cashier_slot=1)
     assert call("delete_user", {"user_id": u.id})["success"]
     assert bridge._auth._users.get_by_id(u.id) is None
 
 
 def test_delete_user_with_history_is_refused(env):
     bridge, db, call = env
-    u = bridge._auth.create_user("c4", "C4", UserRole.CASHIER, "4321", cashier_slot=1)
+    u = bridge._auth.create_user("c4", "C4", UserRole.CASHIER, "709214", cashier_slot=1)
     repo = UserRepository(db)
     # Any FK reference blocks a hard delete; audit rows reference the actor.
     db.execute(

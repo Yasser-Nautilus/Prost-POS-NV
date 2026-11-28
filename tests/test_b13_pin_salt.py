@@ -78,15 +78,15 @@ def test_wrong_pin_rejected(auth):
 
 def test_new_user_is_salted_and_duplicate_blocked(auth):
     svc, _ = auth
-    svc.create_user("cash", "Cash", UserRole.CASHIER, "1111", cashier_slot=1)
+    svc.create_user("cash", "Cash", UserRole.CASHIER, "4071", cashier_slot=1)
     with pytest.raises(ValueError):
-        svc.create_user("cash2", "Cash2", UserRole.CASHIER, "1111")
+        svc.create_user("cash2", "Cash2", UserRole.CASHIER, "4071")
 
 
 def test_login_by_pin_finds_salted_user(auth):
     svc, _ = auth
-    svc.create_user("cash", "Cash", UserRole.CASHIER, "2222", cashier_slot=1)
-    assert svc.login_by_pin("2222").username == "cash"
+    svc.create_user("cash", "Cash", UserRole.CASHIER, "4071", cashier_slot=1)
+    assert svc.login_by_pin("4071").username == "cash"
 
 
 def test_old_dev_pepper_authenticates_and_rehashes_to_current_pepper(auth, monkeypatch):

@@ -241,16 +241,9 @@ function App() {
                     }`}
                   >
                     <Icon size={24} className="shrink-0" />
-                    {/* Keep labels compact; scroll navigation if hover labels need space. */}
-                    <span
-                      className={
-                        activeTab === n.id
-                          ? "ms-2"
-                          : "overflow-hidden whitespace-nowrap max-w-0 opacity-0 ms-0 -translate-x-2 transition-all duration-300 ease-out group-hover:max-w-[14rem] group-hover:opacity-100 group-hover:ms-2 group-hover:translate-x-0 group-focus-visible:max-w-[14rem] group-focus-visible:opacity-100 group-focus-visible:ms-2 group-focus-visible:translate-x-0"
-                      }
-                    >
-                      {n.label}
-                    </span>
+                    {/* M9/L7: label is always visible — a hover-only label never
+                        shows on a touchscreen, leaving the tab unlabeled. */}
+                    <span className="ms-2">{n.label}</span>
                   </button>
                 );
               })}

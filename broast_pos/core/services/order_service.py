@@ -14,6 +14,7 @@ import datetime
 import logging
 from typing import TYPE_CHECKING
 
+from broast_pos.config import MAX_ITEM_QUANTITY, TABLE_COUNT
 from broast_pos.core.models.audit import AuditEventType
 from broast_pos.core.models.order import (
     Order,
@@ -449,6 +450,7 @@ class OrderService:
         actor_id: int | None = None,
         actor_name: str = "نظام",
         finalize: bool = True,
+        tip_amount: float = 0.0,
     ) -> Order:
         """Record payment and (optionally) mark order as completed.
 
@@ -459,6 +461,10 @@ class OrderService:
                 When False the payment is recorded but the order stays active —
                 used for takeaway, which is paid up front yet kept on the live
                 board until the pickup window elapses (then auto-closed).
+            tip_amount: M8 — gratuity handed over on top of the bill. Counted
+                towards the cash tendered/change calculation, but never added
+                to `order.total`, so it never appears in a revenue report. A
+                cash tip is recorded as its own TIP_CASH ledger entry.
         Raises:
             ValueError: if order not found, already completed, or invalid payment.
         """
@@ -502,8 +508,11 @@ class OrderService:
                 "الطلب مدفوع بالفعل — لا يمكن إعادة المعالجة بمبلغ مختلف"
             )
 
+        if tip_amount < 0:
+            raise ValueError("الإكرامية لا يمكن أن تكون سالبة")
+
         payment = self._payments.calculate(
-            total=order.total,
+            total=order.total + tip_amount,
             method=payment_method,
             amount_paid=amount_received,
             order_type=order.order_type,
@@ -514,6 +523,7 @@ class OrderService:
         order.payment_method = payment.method
         order.amount_paid = payment.amount_paid
         order.change_given = payment.change_given
+        order.tip_amount = tip_amount
         order.is_paid = True
         order.paid_at = datetime.datetime.now().isoformat()
 
@@ -537,6 +547,14 @@ class OrderService:
                     shift_id=saved.shift_id,
                     cashier_id=actor_id,
                 )
+                if tip_amount > 0:
+                    self._create_tip_cash_entry(
+                        order=saved,
+                        actor_id=actor_id,
+                        shift_id=saved.shift_id,
+                        cashier_id=actor_id,
+                        amount_egp=tip_amount,
+                    )
 
         # Record status history only when the order is actually closed here.
         # Non-critical → kept outside the money transaction (best-effort).
@@ -675,6 +693,13 @@ class OrderService:
     ) -> Order:
         """Cancel an order — requires manager PIN + reason.
 
+        M8: a COMPLETED order can also be cancelled through this same
+        manager-gated path — it is then a post-completion refund/void
+        rather than an in-flight cancellation. It still goes through the
+        same PIN check, reason requirement, and (for a paid order) the
+        same reversing ledger entry as any other cancellation; nothing
+        about a completed order is exempt from those checks.
+
         Raises:
             ValueError: if order not found or not cancellable.
             PermissionError: if PIN is invalid.
@@ -682,9 +707,6 @@ class OrderService:
         order = self._orders.get_by_id(order_id)
         if order is None:
             raise ValueError("الطلب غير موجود")
-
-        if order.status == OrderStatus.COMPLETED:
-            raise ValueError("لا يمكن إلغاء طلب مكتمل")
 
         if order.status == OrderStatus.CANCELLED:
             raise ValueError("الطلب ملغي بالفعل")
@@ -738,6 +760,10 @@ class OrderService:
             # Checkup-Fix: non-fatal status-history write on cancel, but log it.
             logger.warning("Status-history record failed on cancellation of order %s", order_id, exc_info=True)
 
+        # M8: a cancellation of an already-COMPLETED order is a post-completion
+        # refund/void, not an in-flight cancel — flagged in the audit details
+        # so the audit log can tell the two apart without a new event type.
+        was_completed = old_status == OrderStatus.COMPLETED
         # B-03: Audit trail — always via AuditService (never direct repo)
         self._audit_svc.log(
             event_type=AuditEventType.ORDER_CANCELLED,
@@ -746,11 +772,11 @@ class OrderService:
             order_id=order_id,
             entity_type="order",
             entity_id=order_id,
-            action="إلغاء الطلب",
+            action="استرجاع طلب مكتمل" if was_completed else "إلغاء الطلب",
             reason=reason,
             before={"status": old_status.value, "total": order.total},
             after={"status": OrderStatus.CANCELLED.value},
-            details={"reason": reason},
+            details={"reason": reason, "was_completed": was_completed},
         )
 
         return saved
@@ -846,6 +872,8 @@ class OrderService:
             raise ValueError("لا يمكن نقل طاولة طلب مكتمل أو ملغي")
         if new_table_number == order.table_no:
             return order
+        if not 1 <= new_table_number <= TABLE_COUNT:
+            raise ValueError(f"رقم الطاولة يجب أن يكون بين 1 و {TABLE_COUNT}")
 
         # Reject if the target table is held by a different open order
         existing = self._orders.get_by_table(new_table_number)
@@ -939,6 +967,10 @@ class OrderService:
         """Validate unit counts even in legacy wiring without a catalogue."""
         for item in items:
             unit_count(item.quantity)
+            if item.quantity > MAX_ITEM_QUANTITY:
+                raise ValueError(
+                    f"الكمية لا يمكن أن تتجاوز {MAX_ITEM_QUANTITY} للصنف الواحد"
+                )
         if self._products is None:
             return
         for item in items:
@@ -953,8 +985,11 @@ class OrderService:
         if not order.items:
             raise ValueError("يجب إضافة عنصر واحد على الأقل")
 
-        if order.order_type == OrderType.DINE_IN and not order.table_no:
-            raise ValueError("يجب اختيار رقم الطاولة")
+        if order.order_type == OrderType.DINE_IN:
+            if not order.table_no:
+                raise ValueError("يجب اختيار رقم الطاولة")
+            if not 1 <= order.table_no <= TABLE_COUNT:
+                raise ValueError(f"رقم الطاولة يجب أن يكون بين 1 و {TABLE_COUNT}")
 
         if order.order_type == OrderType.DELIVERY:
             if not order.customer_phone:
@@ -969,12 +1004,18 @@ class OrderService:
         self._check_items_available(order.items)
 
     def _compute_total(self, order: Order) -> None:
-        """total = subtotal + service - discount + delivery_fee"""
-        order.total = (
+        """total = subtotal + service - discount + delivery_fee
+
+        Rounded to piasters (2 decimals) right away: leaving the raw float
+        sum around lets binary rounding drift (e.g. 0.10 + 0.20) reject an
+        exact cash payment later in PaymentCoordinator.calculate().
+        """
+        order.total = round(
             order.subtotal
             + order.service_amount
             - order.discount_amount
-            + order.delivery_fee
+            + order.delivery_fee,
+            2,
         )
 
     def _verify_manager_pin(self, pin: str | None):
@@ -1006,13 +1047,18 @@ class OrderService:
         cashier_id: int,
     ) -> None:
         """
-        Enforce station routing rules (FR-SES-3):
+        Require the creating user's own open cashier drawer, then enforce
+        station routing rules (FR-SES-3):
           COUNTER  → dine_in, takeaway, pickup only
           DELIVERY → delivery only
           ALL      → any order type
 
-        If no open session found for this cashier (legacy / no-session mode),
-        routing is skipped gracefully to avoid breaking existing operations.
+        An order with no open drawer behind it can still be created and sent
+        to the kitchen, but payment is later refused with no cash session to
+        post to — so it is rejected here instead. This is only reached when
+        ``CashierSessionService`` is wired in (every production composition);
+        a caller running the service without one (legacy/unit-test wiring)
+        never calls this method at all.
         """
         from broast_pos.core.models.cashier_session import Station
 
@@ -1022,7 +1068,7 @@ class OrderService:
         )
 
         if cashier_session is None:
-            return  # No session: skip (legacy/migration mode)
+            raise ValueError("يجب فتح درج الكاشير الخاص بك قبل إنشاء طلب")
 
         station = cashier_session.station
         order_type = order.order_type
@@ -1181,6 +1227,60 @@ class OrderService:
             session_id=session_id,
             entry_type=LedgerEntryType.SALE_CASH,
             amount_pt=amount_pt,
+            order_id=order.id,
+            actor_id=actor_id or cashier_id or 0,
+            created_at=_dt.datetime.now().isoformat(),
+        ))
+
+    def _create_tip_cash_entry(
+        self,
+        order,
+        actor_id: int | None,
+        shift_id: int,
+        cashier_id: int | None,
+        amount_egp: float,
+    ) -> None:
+        """M8: append a TIP_CASH entry — the cash gratuity physically sits in
+        the same drawer as the sale, but is a distinct entry_type so revenue
+        queries (which filter on SALE_CASH) never include it.
+
+        Mirrors `_create_sale_cash_entry`'s session resolution; see there for
+        the session-mode/legacy-mode rules.
+        """
+        import datetime as _dt
+
+        from broast_pos.core.models.cashier_session import (
+            CashLedgerEntry,
+            LedgerEntryType,
+        )
+
+        session_id: int | None = None
+        if self._cashier_sessions is not None:
+            if cashier_id is None:
+                raise ValueError(
+                    "actor_id مطلوب لتسجيل دفع النقد في وضع الجلسة"
+                )
+            open_sessions = self._cashier_sessions.get_open_sessions_for_day(
+                day_id=shift_id
+            )
+            cashier_session = next(
+                (s for s in open_sessions if s.user_id == cashier_id), None
+            )
+            if cashier_session is None:
+                raise ValueError(
+                    f"لا توجد جلسة مفتوحة للكاشير #{cashier_id} — لا يمكن تسجيل الدفع"
+                )
+            session_id = cashier_session.id
+
+        if session_id is None:
+            return
+
+        self._ledger.append(CashLedgerEntry(
+            id=None,
+            day_id=shift_id,
+            session_id=session_id,
+            entry_type=LedgerEntryType.TIP_CASH,
+            amount_pt=round(amount_egp * 100),
             order_id=order.id,
             actor_id=actor_id or cashier_id or 0,
             created_at=_dt.datetime.now().isoformat(),
