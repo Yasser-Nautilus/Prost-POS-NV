@@ -313,6 +313,15 @@ def main() -> int:
     hourly_backup_timer.timeout.connect(_run_hourly_backup)
     hourly_backup_timer.start(60 * 60_000)
 
+    # Batch 9 (item 9): owner-only Telegram bot (read-only). Idle until the
+    # admin saves a token and allowed IDs on the Settings page.
+    try:
+        from broast_pos.operations.telegram_bot import OwnerBot
+
+        OwnerBot(config.DATABASE_PATH).start()
+    except Exception:  # noqa: BLE001 - never block app start
+        logger.exception("Owner bot failed to start")
+
     logger.info("Application ready — showing modernized QWebEngineView Web UI shell")
     return app.exec()
 
