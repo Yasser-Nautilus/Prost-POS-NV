@@ -139,6 +139,7 @@ const OpenSessionDialog: React.FC<{
         )}
 
         <button
+          data-enter-primary
           onClick={handleSubmit}
           disabled={loading}
           className="w-full py-3 bg-gradient-to-l from-brand-red to-yellow-600 text-brand-dark font-bold rounded-xl hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
@@ -250,6 +251,7 @@ export const CloseSessionDialog: React.FC<{
           )}
 
           <button
+            data-enter-primary
             onClick={() => doClose()}
             disabled={loading || !validCount}
             className="w-full py-3 bg-gradient-to-l from-red-600 to-red-700 text-white font-bold rounded-xl hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
@@ -294,8 +296,10 @@ const HandoverDialog: React.FC<{
   useEffect(() => {
     if (isOpen) {
       bridge.call("get_users_for_transfer").then((u: any[]) => {
-        // Exclude the current user (who is handing over)
-        setUsers(u.filter((x: any) => x.id !== currentUser?.id));
+        // Batch 7 (item 10): exclude whoever is handing over. That is the
+        // drawer's OWNER (a manager may hand over a cashier's drawer, so
+        // the logged-in user is not always the owner), and the current user.
+        setUsers(u.filter((x: any) => x.id !== currentUser?.id && x.id !== session?.user_id));
       }).catch(console.error);
       if (session) setStation(session.station as SessionStation);
     }
@@ -488,6 +492,7 @@ const HandoverDialog: React.FC<{
           )}
 
           <button
+            data-enter-primary
             onClick={handleSubmit}
             disabled={loading || !toUserId || !countStr}
             className="w-full py-3 bg-gradient-to-l from-blue-600 to-blue-700 text-white font-bold rounded-xl hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
@@ -641,6 +646,7 @@ const CloseDayDialog: React.FC<{
               )}
 
               <button
+                data-enter-primary
                 onClick={() => setStep("pin")}
                 disabled={hasOpenSessions}
                 className="w-full py-3 bg-gradient-to-l from-red-600 to-red-700 text-white font-bold rounded-xl hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
