@@ -52,8 +52,8 @@ class DriverSettlementRepository(BaseRepository[DriverSettlement]):
                    (driver_id, driver_name, settlement_date,
                     trip_count, order_count,
                     total_order_value, cash_collected, online_paid, total_delivery_fees,
-                    settled_by_id, settled_by_name, notes)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    settled_by_id, settled_by_name, notes, settlement_kind)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 settlement.driver_id,
                 settlement.driver_name,
@@ -67,6 +67,7 @@ class DriverSettlementRepository(BaseRepository[DriverSettlement]):
                 settlement.settled_by_id,
                 settlement.settled_by_name,
                 settlement.notes,
+                settlement.settlement_kind,
             ),
         )
         settlement.id = self._last_insert_id()
@@ -127,5 +128,6 @@ class DriverSettlementRepository(BaseRepository[DriverSettlement]):
             settled_by_id=row["settled_by_id"],
             settled_by_name=row["settled_by_name"],
             notes=row["notes"],
+            settlement_kind=row["settlement_kind"] if "settlement_kind" in row.keys() else "trip",
             settled_at=row["settled_at"],
         )
