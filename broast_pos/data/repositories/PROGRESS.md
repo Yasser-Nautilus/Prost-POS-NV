@@ -249,3 +249,9 @@ All repositories extend `BaseRepository`, which provides:
 - `OrderRepository`: `tip_amount` threaded through `_row_to_order_with_items`, `_insert`, and `_update` (a paid order rejects a tip change, same guard as total/discount). New `get_finished_for_range(start_date, end_date)` — completed/cancelled orders between two dates, oldest first, backing the CSV sales export. Full detail in [`broast_pos/core/services/PROGRESS.md`](../../core/services/PROGRESS.md) (M8) and [`broast_pos/operations/PROGRESS.md`](../../operations/PROGRESS.md) (M10). Source: [[qa-audit-2026-11-26]] project memory.
 
 ---
+
+## Update 2026-11-29 (Batch 7)
+
+- New `SettingsRepository` (get/set, table count 1..99, default 12). `ProductRepository.hard_delete_category`. Settlement repo stores/reads `settlement_kind`.
+
+---
