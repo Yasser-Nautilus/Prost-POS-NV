@@ -474,3 +474,7 @@ AuditService
 - `OrderService`: table count read from `app_settings` (`_table_count`); new `convert_order_type` (any type to any type, delivery fee from the zone row, refused for paid/closed/dispatched/on-trip orders, audit `order_type_converted`). `ProductService.remove_category` (refuses categories with products). `DeliveryService.is_driver_day_settled`: check-in and create_trip refused after the day settlement. `DriverSettlementService` sets `settlement_kind` (day/trip).
 
 ---
+
+## Update 2026-11-30 (Batch 9, item 10)
+
+- `DriverSettlementService.record_trip_settlement()`: a trip settled from the delivery window (`DeliveryService.settle_trip`) now also writes a `driver_settlements` row (`settlement_kind="trip"`, notes `رحلة #id`), inside the same transaction, so it shows in "سجل التسويات السابقة". Before, only the end-of-day driver settlement wrote that row. Trips settled before this change are not backfilled.
