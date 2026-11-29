@@ -189,3 +189,23 @@ The bridge contains 6 internal controller classes that handle specific action do
 - `set_customer_info` drops a zone name the cashier repeated at the start of the street (`_dedupe_zone_prefix`), so the delivery address is not printed twice.
 
 ---
+
+## Update 2026-11-28 (M4 + M10 data safety, fix/expense-own-drawer branch, PR #114)
+
+- New actions: `export_sales_csv` (manager/admin), `list_backups` / `create_backup_now` / `restore_backup` (admin-only). `restore_backup` only ever writes to an explicit new destination path, never the live database. Full detail in [`broast_pos/operations/PROGRESS.md`](../../operations/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, finding M4/M10.
+
+---
+
+## Update 2026-11-28 (M8: tip_amount, fix/expense-own-drawer branch, PR #114)
+
+- `complete_payment` action reads `tip_amount` from the payload (defaults 0) and passes it through to `OrderController.complete_payment`. Order dicts (`get_active_orders` etc.) now include `tip_amount`. Full detail in [`broast_pos/core/services/PROGRESS.md`](../../core/services/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, finding M8.
+
+---
+
+## Update 2026-11-28 (L1 + L6, fix/expense-own-drawer branch, PR #114)
+
+- `get_all_users` (reachable pre-login for the LoginView tile picker) now strips `phone` from every returned user dict — `role` stays, since the tiles label it. Previously a full phone number leaked before anyone had authenticated.
+- `create_user`/`update_user`: converting the `role` payload string to `UserRole` is now wrapped in its own `try/except ValueError`, returning `{"success": False, "error": "الدور غير صحيح"}` instead of letting Python's raw enum message ("'superadmin' is not a valid UserRole") reach the user through the outer catch-all.
+- New `tests/test_regression_l_findings.py`. Full detail in [`broast_pos/core/services/PROGRESS.md`](../../core/services/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, findings L1/L6.
+
+---

@@ -488,3 +488,43 @@ class ReportService:
         start = date(year, 1, 1).isoformat()
         end = date(year, 12, 31).isoformat()
         return self._orders.get_product_sales_for_range(start, end, limit)
+
+    # ------------------------------------------------------------------
+    # CSV export (M10)
+    # ------------------------------------------------------------------
+
+    SALES_CSV_HEADER = (
+        "invoice_no", "order_type", "status", "table_no",
+        "subtotal", "discount_amount", "total", "payment_method",
+        "is_paid", "cancel_reason", "created_at", "paid_at", "cashier",
+    )
+
+    def export_sales_csv(self, start_date: date, end_date: date) -> str:
+        """Render completed/cancelled orders between two dates (inclusive)
+        as CSV text, one row per order, oldest first."""
+        import csv
+        import io
+
+        orders = self._orders.get_finished_for_range(
+            start_date.isoformat(), end_date.isoformat(),
+        )
+        buffer = io.StringIO()
+        writer = csv.writer(buffer)
+        writer.writerow(self.SALES_CSV_HEADER)
+        for order in orders:
+            writer.writerow([
+                order.invoice_no,
+                order.order_type.value,
+                order.status.value,
+                order.table_no or "",
+                f"{order.subtotal:.2f}",
+                f"{order.discount_amount:.2f}",
+                f"{order.total:.2f}",
+                order.payment_method.value if order.payment_method else "",
+                order.is_paid,
+                order.cancel_reason or "",
+                order.created_at or "",
+                order.paid_at or "",
+                order.created_by_name,
+            ])
+        return buffer.getvalue()

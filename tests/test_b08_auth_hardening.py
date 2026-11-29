@@ -83,7 +83,7 @@ class TestPinMinimumLength:
     def test_create_user_accepts_min_length_pin(self):
         """Exactly _PIN_MIN_LENGTH chars must be accepted."""
         svc = _auth_svc()
-        ok_pin = "1" * _PIN_MIN_LENGTH
+        ok_pin = "1092"[:_PIN_MIN_LENGTH].ljust(_PIN_MIN_LENGTH, "7")  # non-trivial
         # Should not raise
         svc.create_user(
             username="test", display_name="Test",
@@ -94,7 +94,7 @@ class TestPinMinimumLength:
         svc = _auth_svc()
         svc.create_user(
             username="test", display_name="Test",
-            role=UserRole.CASHIER, pin="12345678",
+            role=UserRole.CASHIER, pin="15293847",
         )
 
     def test_update_user_rejects_short_pin(self):
@@ -108,7 +108,7 @@ class TestPinMinimumLength:
     def test_update_user_accepts_min_length_pin(self):
         user = _user()
         svc = _auth_svc(users_by_id={1: user})
-        ok_pin = "1" * _PIN_MIN_LENGTH
+        ok_pin = "1092"[:_PIN_MIN_LENGTH].ljust(_PIN_MIN_LENGTH, "7")  # non-trivial
         svc.update_user(user_id=1, pin=ok_pin)
 
     def test_empty_pin_still_rejected_with_original_message(self):

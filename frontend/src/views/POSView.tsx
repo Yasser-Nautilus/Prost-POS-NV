@@ -535,7 +535,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
     setIsPaymentOpen(true);
   };
 
-  const handlePaymentConfirm = async (paymentMethod: string, amountPaid: number, _change: number) => {
+  const handlePaymentConfirm = async (paymentMethod: string, amountPaid: number, _change: number, tipAmount: number) => {
     if (!pendingOrderId) return;
     // Takeaway is paid now but stays on the live board until it is picked up
     // (auto-closed after its window). Other types close immediately.
@@ -547,6 +547,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
         payment_method: paymentMethod,
         amount_paid: amountPaid,
         keep_open: keepOpen,
+        tip_amount: tipAmount,
       });
 
       setIsPaymentOpen(false);
@@ -567,6 +568,23 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
         alert("تعذّرت طباعة الفاتورة — يرجى إبلاغ المدير");
       }
     } catch (e: any) {
+      // L4: a double-tap on Pay sends this same request twice. The first tap
+      // already paid and completed the order — by the time the second tap's
+      // response arrives, the backend correctly refuses to process it again,
+      // but that refusal is not itself a problem: nothing went wrong, the
+      // order is paid. Showing it as a plain error ("فشل تسجيل الدفع") would
+      // tell the cashier the opposite of what happened.
+      if (String(e.message || "").includes("الطلب مكتمل بالفعل")) {
+        setIsPaymentOpen(false);
+        setPendingOrderId(null);
+        setPendingOrderType(null);
+        setIsAmending(false);
+        setSelectedTable(null);
+        await fetchCurrentOrder();
+        fetchParkedCount();
+        alert("الطلب مدفوع ومؤكد بالفعل");
+        return;
+      }
       alert("فشل تسجيل الدفع: " + e.message);
     }
   };

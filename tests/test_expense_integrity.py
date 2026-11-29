@@ -52,11 +52,11 @@ def test_missing_drawer_rejects_expense_and_later_customer_save_cannot_rescue_it
 def test_actor_comes_from_login_not_payload(setup, role):
     bridge, db, call = setup
     actor = bridge._auth.create_user(
-        "actor", "Expense actor", role, "5678", cashier_slot=1,
+        "actor", "Expense actor", role, "947682", cashier_slot=1,
         allow_second_admin=True,  # the seeded admin already exists
     )
     call("logout")
-    call("login", {"pin": "5678"})
+    call("login", {"pin": "947682"})
     session = call("session.open", {"station": "ALL", "opening_float_egp": 100})
     saved = expense(call, user_id=1)
     transaction = db.fetch_one("SELECT * FROM cash_transactions WHERE id=?", (saved["id"],))
@@ -105,3 +105,27 @@ def test_closed_drawer_is_not_reused(setup):
     call("session.close", {"session_id": session["id"], "counted_cash_egp": 0})
     expense(call, ok=False)
     assert_no_expense(db)
+
+
+def test_expense_never_leaves_another_users_drawer(setup):
+    bridge, db, call = setup
+    admin_drawer = call("session.open", {"station": "COUNTER", "opening_float_egp": 100})
+    bridge._auth.create_user("kass", "Cashier", UserRole.CASHIER, "947682", cashier_slot=1)
+    call("logout")
+    call("login", {"pin": "947682"})
+    expense(call, ok=False)
+    assert_no_expense(db)
+    assert db.fetch_one("SELECT SUM(amount_pt) n FROM cash_ledger WHERE session_id=?", (admin_drawer["id"],))["n"] == 10000
+
+
+def test_expense_books_to_own_drawer_even_if_another_drawer_is_preferred(setup):
+    bridge, db, call = setup
+    admin_drawer = call("session.open", {"station": "COUNTER", "opening_float_egp": 100})
+    cashier = bridge._auth.create_user("kass", "Cashier", UserRole.CASHIER, "947682", cashier_slot=1)
+    call("session.open", {"station": "DELIVERY", "opening_float_egp": 50, "user_id": cashier.id})
+    call("logout")
+    call("login", {"pin": "947682"})
+    saved = expense(call)
+    entry = db.fetch_one("SELECT * FROM cash_ledger WHERE expense_id=?", (saved["id"],))
+    assert entry["session_id"] != admin_drawer["id"]
+    assert db.fetch_one("SELECT user_id FROM cashier_sessions WHERE id=?", (entry["session_id"],))["user_id"] == cashier.id

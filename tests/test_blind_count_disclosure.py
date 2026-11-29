@@ -24,10 +24,10 @@ def setup():
 
     call("login", {"pin": "1234"})
     call("open_shift")
-    user = bridge._auth.create_user("cashier", "Cashier", UserRole.CASHIER, "5678", cashier_slot=1)
-    recipient = bridge._auth.create_user("receiver", "Receiver", UserRole.CASHIER, "6789", cashier_slot=2)
+    user = bridge._auth.create_user("cashier", "Cashier", UserRole.CASHIER, "4071", cashier_slot=1)
+    recipient = bridge._auth.create_user("receiver", "Receiver", UserRole.CASHIER, "6093", cashier_slot=2)
     call("logout")
-    call("login", {"pin": "5678"})
+    call("login", {"pin": "4071"})
     session = call("session.open", {"station": "ALL", "opening_float_egp": 500})
     call("new_order", {"order_type": "takeaway"})
     call("add_item", {"product_id": 1})

@@ -58,3 +58,7 @@ config/printers.json
 .coverage
 htmlcov/
 .pytest_cache/
+
+# Sales CSV export output (M10)
+exports/
+qa_fixes_changes.tar.gz

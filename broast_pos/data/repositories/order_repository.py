@@ -166,6 +166,19 @@ class OrderRepository(BaseRepository[Order]):
         )
         return [self._row_to_order_with_items(r) for r in rows]
 
+    def get_finished_for_range(self, start_date: str, end_date: str) -> list[Order]:
+        """Completed or cancelled orders between two dates (inclusive), oldest first.
+
+        Used for CSV sales export (M10).
+        """
+        rows = self._db.fetch_all(
+            """SELECT * FROM orders
+               WHERE DATE(created_at) BETWEEN ? AND ? AND status IN ('completed', 'cancelled')
+               ORDER BY COALESCE(paid_at, created_at), invoice_no""",
+            (start_date, end_date),
+        )
+        return [self._row_to_order_with_items(r) for r in rows]
+
     def get_cancelled_for_date(self, date_str: str) -> list[Order]:
         """Cancelled orders for a specific date (YYYY-MM-DD)."""
         rows = self._db.fetch_all(
@@ -353,6 +366,7 @@ class OrderRepository(BaseRepository[Order]):
             discount_amount=row["discount_amount"] or 0.0,
             discount_type=row["discount_type"],
             service_amount=row["service_amount"] or 0.0,
+            tip_amount=row["tip_amount"] or 0.0,
             total=row["total"] or 0.0,
             payment_method=PaymentMethod(row["payment_method"]) if row["payment_method"] else None,
             amount_paid=row["amount_paid"] or 0.0,
@@ -437,7 +451,7 @@ class OrderRepository(BaseRepository[Order]):
                    customer_id, customer_name, customer_phone,
                    customer_address, customer_zone, delivery_fee,
                    driver_id, driver_name,
-                   subtotal, discount_amount, discount_type, service_amount, total,
+                   subtotal, discount_amount, discount_type, service_amount, tip_amount, total,
                    payment_method, amount_paid, change_given, is_paid, paid_at,
                    created_by_id, created_by_name, cashier_slot,
                    cancelled_by_id, cancelled_by_name, cancel_reason, cancelled_at
@@ -446,7 +460,7 @@ class OrderRepository(BaseRepository[Order]):
                    ?, ?, ?,
                    ?, ?, ?,
                    ?, ?,
-                   ?, ?, ?, ?, ?,
+                   ?, ?, ?, ?, ?, ?,
                    ?, ?, ?, ?, ?,
                    ?, ?, ?,
                    ?, ?, ?, ?
@@ -458,7 +472,7 @@ class OrderRepository(BaseRepository[Order]):
                 order.customer_address, order.customer_zone, order.delivery_fee,
                 order.driver_id, order.driver_name,
                 order.subtotal, order.discount_amount, order.discount_type,
-                order.service_amount, order.total,
+                order.service_amount, order.tip_amount, order.total,
                 order.payment_method.value if order.payment_method else None,
                 order.amount_paid, order.change_given,
                 1 if order.is_paid else 0, order.paid_at,
@@ -476,7 +490,7 @@ class OrderRepository(BaseRepository[Order]):
         """Update an existing order and replace its items."""
         # H03: protect paid orders against unauthorised financial mutations
         existing = self._db.fetch_one(
-            "SELECT is_paid, total, amount_paid, payment_method, delivery_fee, discount_amount, order_type FROM orders WHERE id = ?",
+            "SELECT is_paid, total, amount_paid, payment_method, delivery_fee, discount_amount, tip_amount, order_type FROM orders WHERE id = ?",
             (order.id,),
         )
         if existing and existing["is_paid"]:
@@ -488,6 +502,8 @@ class OrderRepository(BaseRepository[Order]):
                 raise ValueError("لا يمكن تعديل رسوم التوصيل لطلب مدفوع")
             if abs((existing["discount_amount"] or 0.0) - (order.discount_amount or 0.0)) > 0.001:
                 raise ValueError("لا يمكن تعديل خصم طلب مدفوع")
+            if abs((existing["tip_amount"] or 0.0) - (order.tip_amount or 0.0)) > 0.001:
+                raise ValueError("لا يمكن تعديل الإكرامية لطلب مدفوع")
             if order.payment_method and existing["payment_method"] != order.payment_method.value:
                 raise ValueError("لا يمكن تعديل طريقة الدفع لطلب مدفوع")
             if order.order_type and existing["order_type"] != order.order_type.value:
@@ -500,7 +516,7 @@ class OrderRepository(BaseRepository[Order]):
                    customer_address = ?, customer_zone = ?, delivery_fee = ?,
                    driver_id = ?, driver_name = ?,
                    subtotal = ?, discount_amount = ?, discount_type = ?,
-                   service_amount = ?, total = ?,
+                   service_amount = ?, tip_amount = ?, total = ?,
                    payment_method = ?, amount_paid = ?, change_given = ?,
                    is_paid = ?, paid_at = ?,
                    cancelled_by_id = ?, cancelled_by_name = ?,
@@ -513,7 +529,7 @@ class OrderRepository(BaseRepository[Order]):
                 order.customer_address, order.customer_zone, order.delivery_fee,
                 order.driver_id, order.driver_name,
                 order.subtotal, order.discount_amount, order.discount_type,
-                order.service_amount, order.total,
+                order.service_amount, order.tip_amount, order.total,
                 order.payment_method.value if order.payment_method else None,
                 order.amount_paid, order.change_given,
                 1 if order.is_paid else 0, order.paid_at,

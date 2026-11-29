@@ -91,13 +91,13 @@ def test_visible_open_shift_to_cash_payment(qapp, monkeypatch, existing_day, con
     bridge, db = _build_test_bridge(qapp)
     if cashier:
         from broast_pos.core.models.user import UserRole
-        bridge._auth.create_user("ui_cashier", "UI cashier", UserRole.CASHIER, "5678", cashier_slot=1)
+        bridge._auth.create_user("ui_cashier", "UI cashier", UserRole.CASHIER, "5839", cashier_slot=1)
     if existing_day:
         assert json.loads(bridge.dispatch("login", json.dumps({"pin": "1234"})))["success"]
         assert json.loads(bridge.dispatch("open_shift", "{}"))["success"]
         if conflict:
             from broast_pos.core.models.user import UserRole
-            other = bridge._auth.create_user("other_drawer", "Other drawer", UserRole.CASHIER, "6789", cashier_slot=2)
+            other = bridge._auth.create_user("other_drawer", "Other drawer", UserRole.CASHIER, "6793", cashier_slot=2)
             assert json.loads(bridge.dispatch("session.open", json.dumps({
                 "station": "COUNTER", "opening_float_egp": 50, "user_id": other.id,
             })))["success"]
@@ -111,7 +111,7 @@ def test_visible_open_shift_to_cash_payment(qapp, monkeypatch, existing_day, con
         # Suppress only native informational alerts, not bridge or application code.
         browser.wait("document.querySelectorAll('button').length > 0")
         browser.js("window.__alerts=[]; window.alert=(s)=>window.__alerts.push(s)")
-        for digit in ("5678" if cashier else "1234"):
+        for digit in ("5839" if cashier else "1234"):
             browser.click(digit)
         browser.click("تأكيد PIN")
         browser.click("الوردية مفتوحة" if existing_day else "الوردية مغلقة")
@@ -164,7 +164,7 @@ def test_visible_open_shift_to_cash_payment(qapp, monkeypatch, existing_day, con
         browser.click("تسجيل الخروج")
         browser.click("تأكيد")
         browser.wait("document.body.innerText.includes('تأكيد PIN')")
-        for digit in ("5678" if cashier else "1234"):
+        for digit in ("5839" if cashier else "1234"):
             browser.click(digit)
         browser.click("تأكيد PIN")
         browser.click("استرجاع طلب معلّق (1)")
@@ -275,11 +275,12 @@ def test_rendered_customer_history_real_lookup(qapp, monkeypatch, history_page, 
         result = json.loads(bridge.dispatch(action, json.dumps(payload or {})))
         assert result["success"], result
         return result.get("data")
-    call("login", {"pin": "1234"})
-    customer = call("create_customer", {"name": "عميل الاختبار", "phone": "01012345678"})
+    admin = call("login", {"pin": "1234"})
+    customer = call("create_customer", {"name": "عميل الاختبار", "phone": "01012345839"})
     zone = call("get_active_zones")[0]
     address = call("add_customer_address", {"customer_id": customer["id"], "street_name": "شارع محفوظ", "zone_id": zone["id"]})
     call("open_shift")
+    call("session.open", {"station": "ALL", "opening_float_egp": 0, "user_id": admin["id"]})
     call("new_order", {"order_type": "delivery"})
     call("add_item", {"product_id": 1})
     call("set_customer_info", {"customer_id": customer["id"], "phone": customer["phone"],
@@ -290,7 +291,7 @@ def test_rendered_customer_history_real_lookup(qapp, monkeypatch, history_page, 
     shell = WebShell(bridge)
     shell.setWindowState(Qt.WindowState.WindowNoState)
     shell.resize(1440, 1000)
-    fragment = {"phone": "phone=01012345678", "id": f"customerId={customer['id']}",
+    fragment = {"phone": "phone=01012345839", "id": f"customerId={customer['id']}",
                 "missing": "phone=01099999999", "invalid": "phone=123"}[lookup]
     url = QUrl.fromLocalFile(str(history_page))
     url.setFragment(fragment)
@@ -324,7 +325,7 @@ def test_visible_long_and_legacy_text_pin_login_and_override(qapp, monkeypatch, 
     monkeypatch.setenv("POS_DEV_MODE", "0")
     DatabaseConnection.reset()
     bridge, _ = _build_test_bridge(qapp)
-    user = bridge._auth.create_user("long_ui", "Long UI", UserRole.MANAGER, "987654")
+    user = bridge._auth.create_user("long_ui", "Long UI", UserRole.MANAGER, "284957")
     user.pin_salt = bridge._auth._make_salt()
     user.pin_hash = bridge._auth._hash_secure(pin, user.pin_salt)
     bridge._auth._users.save(user)
@@ -368,9 +369,10 @@ def test_visible_tracking_customer_history_uses_live_native_bridge(qapp, monkeyp
         result = json.loads(bridge.dispatch(action, json.dumps(payload or {})))
         assert result["success"], result
         return result.get("data")
-    call("login", {"pin": "1234"})
+    admin = call("login", {"pin": "1234"})
     call("open_shift")
-    customer = call("create_customer", {"name": "عميل المتابعة", "phone": "01012345678"})
+    call("session.open", {"station": "COUNTER", "opening_float_egp": 0, "user_id": admin["id"]})
+    customer = call("create_customer", {"name": "عميل المتابعة", "phone": "01012345839"})
     call("new_order", {"order_type": "pickup"})
     call("add_item", {"product_id": 1})
     call("set_customer_info", {"customer_id": customer["id"], "phone": customer["phone"], "name": customer["name"]})

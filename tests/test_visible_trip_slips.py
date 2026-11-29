@@ -17,7 +17,7 @@ def _two_orders_and_driver(bridge, db, call):
     db.execute("UPDATE cashier_sessions SET station='ALL'")
     db.commit()
     driver = call("create_user", {"username": "ali", "display_name": "علي", "role": "cashier",
-                                  "pin": "3333", "phone": "01012345678", "cashier_slot": None})["id"]
+                                  "pin": "4071", "phone": "01012345678", "cashier_slot": None})["id"]
     client = POSUserClient(bridge)
     first, _ = _delivery_order(client)
     cust = call("find_customer_by_phone", {"phone": "01099887766"})

@@ -58,10 +58,10 @@ def test_customer_phone_is_normalised_and_deduplicated(qapp):
 def test_driver_phone_normalised_and_validated(qapp):
     _, c = _login_admin(qapp)
     ok = c.call("create_user", {"username": "d1", "display_name": "سائق", "role": "cashier",
-                                "pin": "3333", "cashier_slot": None, "phone": "+20 111 234 5678"})
+                                "pin": "6052", "cashier_slot": None, "phone": "+20 111 234 5678"})
     assert ok["success"] and ok["data"]["phone"] == "01112345678"
     bad = c.call("create_user", {"username": "d2", "display_name": "سائق 2", "role": "cashier",
-                                 "pin": "4444", "cashier_slot": None, "phone": "12345"})
+                                 "pin": "7083", "cashier_slot": None, "phone": "12345"})
     assert not bad["success"]
 
 
@@ -98,9 +98,9 @@ def test_zone_management_manager_only_and_audited(qapp):
     types = [l["event_type"] for l in c.call("get_audit_logs", {})["data"]]
     assert "zone_created" in types and "zone_updated" in types
     # a cashier cannot manage zones
-    c.call("create_user", {"username": "k", "display_name": "ك", "role": "cashier", "pin": "2222", "cashier_slot": 1})
+    c.call("create_user", {"username": "k", "display_name": "ك", "role": "cashier", "pin": "4071", "cashier_slot": 1})
     c.call("logout")
-    assert c.call("login", {"pin": "2222"})["success"]
+    assert c.call("login", {"pin": "4071"})["success"]
     assert not c.call("create_zone", {"name": "x", "delivery_fee": 1})["success"]
     assert not c.call("get_all_zones")["success"]
     assert not c.call("update_customer", {"customer_id": 1, "name": "x"})["success"]

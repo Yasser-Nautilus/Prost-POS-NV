@@ -28,9 +28,9 @@ def svc():
 
 def test_duplicate_username_blocked(svc):
     auth, _, _ = svc
-    auth.create_user("sam", "Sam", UserRole.MANAGER, "123456")
+    auth.create_user("sam", "Sam", UserRole.MANAGER, "837261")
     with pytest.raises(ValueError, match="موجود بالفعل"):
-        auth.create_user("SAM ", "Other", UserRole.MANAGER, "654321")
+        auth.create_user("SAM ", "Other", UserRole.MANAGER, "648273")
     other = auth.create_user("tom", "Tom", UserRole.MANAGER, "111222")
     with pytest.raises(ValueError, match="موجود بالفعل"):
         auth.update_user(other.id, username="sam")

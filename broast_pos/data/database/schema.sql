@@ -152,6 +152,7 @@ CREATE TABLE IF NOT EXISTS orders (
     discount_amount   REAL    NOT NULL DEFAULT 0,
     discount_type     TEXT    CHECK (discount_type IN ('flat', 'percent') OR discount_type IS NULL),
     service_amount    REAL    NOT NULL DEFAULT 0,
+    tip_amount        REAL    NOT NULL DEFAULT 0,  -- M8: gratuity, kept out of `total` and revenue reports
     total             REAL    NOT NULL DEFAULT 0,
 
     -- Payment
@@ -282,6 +283,17 @@ CREATE TABLE IF NOT EXISTS audit_log (
     after_data   TEXT,                            -- JSON snapshot after change
     timestamp    TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
+
+-- L8: append-only at the DB level, same protection as cash_ledger — nothing
+-- in the app ever updates or deletes an audit_log row, so a tampered trail
+-- can only mean an external tool bypassed the app, and this makes that fail.
+CREATE TRIGGER IF NOT EXISTS audit_log_no_update
+BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS audit_log_no_delete
+BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
 
 
 -- ============================================================================
@@ -442,7 +454,7 @@ CREATE TABLE IF NOT EXISTS cash_ledger (
     day_id            INTEGER NOT NULL REFERENCES shifts(id),
     session_id        INTEGER NOT NULL REFERENCES cashier_sessions(id),
     entry_type        TEXT NOT NULL CHECK (entry_type IN (
-        'OPENING_FLOAT','HANDOVER_IN','HANDOVER_OUT','SALE_CASH',
+        'OPENING_FLOAT','HANDOVER_IN','HANDOVER_OUT','SALE_CASH','TIP_CASH',
         'DRIVER_REMITTANCE','DRIVER_FEE_PAYOUT','EXPENSE',
         'CASH_DROP','REVERSAL','ADJUSTMENT'
     )),
@@ -472,6 +484,10 @@ BEGIN SELECT RAISE(ABORT, 'cash_ledger is append-only'); END;
 -- Idempotency: one SALE_CASH per order, one DRIVER_REMITTANCE / DRIVER_FEE_PAYOUT per trip
 CREATE UNIQUE INDEX IF NOT EXISTS uq_ledger_sale
     ON cash_ledger(order_id) WHERE entry_type = 'SALE_CASH';
+
+-- M8: one TIP_CASH per order (the gratuity entry, kept separate from SALE_CASH revenue)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ledger_tip
+    ON cash_ledger(order_id) WHERE entry_type = 'TIP_CASH';
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_ledger_remit
     ON cash_ledger(trip_id) WHERE entry_type = 'DRIVER_REMITTANCE';
@@ -561,4 +577,14 @@ CREATE TABLE IF NOT EXISTS driver_business_day_closures (
     expense_id INTEGER REFERENCES cash_transactions(id),
     paid_amount REAL NOT NULL,
     PRIMARY KEY(driver_id, day_id)
+);
+
+-- M5: login lockout state, persisted so an app restart cannot be used to
+-- reset a brute-force counter. One row per throttle key (a per-user key
+-- such as "uid:7", or the single shared "pin-only-login" key — see
+-- auth_service.py).
+CREATE TABLE IF NOT EXISTS auth_throttle (
+    throttle_key     TEXT    PRIMARY KEY,
+    attempt_count    INTEGER NOT NULL,
+    first_attempt_at REAL    NOT NULL   -- time.time() (wall clock) at first failure
 );

@@ -36,7 +36,7 @@ def _close_and_open(c):
                                 "manager_pin": "1234", "variance_reason": "regression"})
     _call(c, "logout"); _call(c, "login", {"pin": "1234"})
     _call(c, "print_shift_summary"); _call(c, "close_shift")
-    _call(c, "logout"); _call(c, "login", {"pin": "2222"})
+    _call(c, "logout"); _call(c, "login", {"pin": "4071"})
     day = _call(c, "open_shift")["id"]
     c.session_id = _call(c, "session.open", {"day_id": day, "user_id": _call(c, "get_current_user")["id"],
                                              "station": "ALL", "opening_float_egp": 100})["id"]
@@ -130,6 +130,6 @@ def test_v14_upgrade_preserves_legacy_rows(qapp):
     db.execute("UPDATE schema_version SET version=14")
     db.commit()
     initialise_database(db)
-    assert db.fetch_one("SELECT version FROM schema_version")["version"] == 15
+    assert db.fetch_one("SELECT version FROM schema_version")["version"] == 18
     assert old == [tuple(r) for r in db.fetch_all("SELECT * FROM driver_day_closures")]
     assert _call(c, "get_driver_settlement_preview", {"driver_id": driver})["day_settlement"]["completed"]

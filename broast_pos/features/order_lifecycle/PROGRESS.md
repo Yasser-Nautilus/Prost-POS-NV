@@ -173,3 +173,25 @@ All types:
 - `order_controller.py`: `save_amendment()` reloads the persisted order; `print_trip_slips(order_ids)` prints receipts for a trip's orders; every valid print attempt is audited; cashier amendment and cancel need manager PIN and reason [#71, #94, #107].
 - `payment_coordinator.py`: paid-order guard, mixed payment and equal split [#72, #100].
 - Receipt reprint from tracking, copies marked "COPY" [#106].
+
+---
+
+## Update 2026-11-28 (QA audit fix, fix/expense-own-drawer branch, PR #114)
+
+- `order_controller.py`: `add_item()` and `change_quantity()` reject a resulting line quantity above `MAX_ITEM_QUANTITY` (99), matching the cap `OrderService._check_items_available()` already enforced at confirm time — the cashier now gets an immediate error instead of a silent accept followed by a confirm-time failure.
+- `payment_coordinator.py`: `calculate()` compares cash received vs. total as whole piasters instead of raw floats, so an exact cash amount built from fractional items (e.g. 0.10 + 0.20 EGP) is no longer wrongly rejected as short.
+- `order_service.py::_enforce_station_routing`: orders can no longer be created without the acting user's own open cashier drawer (finding M6) — previously a missing session silently skipped routing. Full suite green (1,085 passed, 3 skipped), ruff clean.
+- Source: [[qa-audit-2026-11-26]] project memory, findings M1/M2/M6.
+
+---
+
+## Update 2026-11-28 (M7: receipt content, fix/expense-own-drawer branch, PR #114)
+
+- `order_controller.py::_order_to_dict`: added `subtotal` and `created_at` keys so a normal (non-reprint) first print has the data the new receipt-template helpers need; previously these were only patched in ad-hoc for reprints inside `reprint_receipt()`. Full detail in [`broast_pos/infrastructure/printing/PROGRESS.md`](../../infrastructure/printing/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, finding M7.
+
+---
+
+## Update 2026-11-28 (M8: refund after completion + tips, fix/expense-own-drawer branch, PR #114)
+
+- `order_controller.py::complete_payment`: new `tip_amount` param, threaded to `OrderService.complete_order`; the ad-hoc `change_given` recompute after payment now subtracts `tip_amount` too (was silently wrong for a tipped order otherwise). `_order_to_dict` gains a `tip_amount` key for the receipt's tip line.
+- Full detail (ledger/model/migration) in [`broast_pos/core/services/PROGRESS.md`](../../core/services/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, finding M8.

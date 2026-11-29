@@ -25,14 +25,40 @@ from broast_pos.config import config
 from broast_pos.core.models.audit import AuditEventType
 from broast_pos.core.models.user import User, UserRole
 from broast_pos.core.phone import INVALID_PHONE_MSG, normalize_egyptian_mobile
+from broast_pos.data.database.connection import DatabaseConnection
 from broast_pos.data.repositories.user_repository import UserRepository
 
 logger = logging.getLogger(__name__)
 
 # B-08 constants
 _PIN_MIN_LENGTH: int = 4
+_PIN_MIN_LENGTH_MANAGER: int = 6  # M5: managers/admins hold the override PIN — a longer PIN
 _MAX_ATTEMPTS: int = 5      # failures before lockout
 _LOCKOUT_SECONDS: int = 30  # lockout window
+
+
+def _is_trivial_pin(pin: str) -> bool:
+    """M5: reject repeated digits (0000, 1111, ...) and ascending/descending
+    runs (1234, 4321, 123456, ...), regardless of PIN length."""
+    if len(set(pin)) == 1:
+        return True
+    digits = [int(c) for c in pin]
+    ascending = all(b - a == 1 for a, b in zip(digits, digits[1:]))
+    descending = all(b - a == -1 for a, b in zip(digits, digits[1:]))
+    return ascending or descending
+
+
+def _validate_pin_policy(pin: str, role: UserRole) -> None:
+    """M5: shared PIN policy for create/update — digits-only, a role-based
+    minimum length (managers and admins hold the override PIN, so they need
+    a longer one), and no trivial PIN regardless of role."""
+    min_length = _PIN_MIN_LENGTH_MANAGER if role in (UserRole.MANAGER, UserRole.ADMIN) else _PIN_MIN_LENGTH
+    if not isinstance(pin, str) or not pin.isascii() or not pin.isdecimal() or len(pin) < min_length:
+        raise ValueError(
+            f"رمز PIN يجب أن يكون {min_length} أرقام إنجليزية (0-9) على الأقل"
+        )
+    if _is_trivial_pin(pin):
+        raise ValueError("رمز PIN ضعيف جداً (أرقام متكررة أو متتالية) — اختر رمزاً أقوى")
 
 # Secret pepper mixed into every salted PIN hash. Kept OUT of the database so a
 # stolen DB file alone cannot brute-force short PINs via rainbow tables.
@@ -371,6 +397,25 @@ class AuthService:
             if other.id != exclude_id and (other.username or "").strip().casefold() == wanted:
                 raise ValueError("اسم المستخدم موجود بالفعل")
 
+    def _ensure_unique_cashier_slot(
+        self, slot: int | None, role: UserRole, exclude_id: int | None = None
+    ) -> None:
+        """L5: two active cashiers must never share a till/printer slot.
+
+        Scoped to CASHIER-role users only — an admin/manager's cashier_slot
+        (e.g. the seeded admin's default of 1) is not an operational till
+        assignment, so it must not block a real cashier from taking that slot.
+        """
+        if slot is None or role != UserRole.CASHIER:
+            return
+        for other in self._users.get_all_active():
+            if (
+                other.id != exclude_id
+                and other.role == UserRole.CASHIER
+                and other.cashier_slot == slot
+            ):
+                raise ValueError(f"رقم الصندوق {slot} مستخدم بالفعل بواسطة كاشير آخر")
+
     def _ensure_single_admin(self, role: UserRole, exclude_id: int | None = None) -> None:
         """Only one active system admin may exist.
 
@@ -412,17 +457,15 @@ class AuthService:
             raise ValueError("الاسم المعروض مطلوب")
         if not pin:
             raise ValueError("رمز PIN مطلوب")
-        # B-08: enforce minimum PIN length
-        if not isinstance(pin, str) or not pin.isascii() or not pin.isdecimal() or len(pin) < _PIN_MIN_LENGTH:
-            raise ValueError(
-                f"رمز PIN يجب أن يكون {_PIN_MIN_LENGTH} أرقام إنجليزية (0-9) على الأقل"
-            )
+        # B-08 / M5: enforce minimum PIN length (role-based) and reject trivial PINs
+        _validate_pin_policy(pin, role)
 
         self._ensure_unique_username(username)
+        self._ensure_unique_cashier_slot(cashier_slot, role)
         if not allow_second_admin:
             self._ensure_single_admin(role)
         if self._pin_in_use(pin):
-            raise ValueError("رمز PIN مستخدم بالفعل لمستخدم آخر")
+            raise ValueError("رمز PIN غير متاح — اختر رمزاً آخر")
 
         phone = self._normalise_phone(phone)
         if require_driver_phone and role == UserRole.CASHIER and cashier_slot is None and not phone:
@@ -529,18 +572,20 @@ class AuthService:
             pin = pin.strip()
             if not pin:
                 raise ValueError("رمز PIN لا يمكن أن يكون فارغاً")
-            # B-08: enforce minimum PIN length on update too
-            if not isinstance(pin, str) or not pin.isascii() or not pin.isdecimal() or len(pin) < _PIN_MIN_LENGTH:
-                raise ValueError(
-                    f"رمز PIN يجب أن يكون {_PIN_MIN_LENGTH} أرقام إنجليزية (0-9) على الأقل"
-                )
+            # B-08 / M5: enforce minimum PIN length (role-based) and reject
+            # trivial PINs on update too. ``user.role`` already reflects a
+            # role change from this same call (applied above), so promoting
+            # to manager/admin with a new PIN is checked against the longer
+            # minimum right away.
+            _validate_pin_policy(pin, user.role)
             if self._pin_in_use(pin, exclude_user_id=user_id):
-                raise ValueError("رمز PIN مستخدم بالفعل لمستخدم آخر")
+                raise ValueError("رمز PIN غير متاح — اختر رمزاً آخر")
             salt = self._make_salt()
             user.pin_salt = salt
             user.pin_hash = self._hash_secure(pin, salt)
 
         if cashier_slot != -1:
+            self._ensure_unique_cashier_slot(cashier_slot, user.role, exclude_id=user_id)
             user.cashier_slot = cashier_slot
 
         if avatar_path is not None:
@@ -751,8 +796,57 @@ class AuthService:
         return False
 
     # ------------------------------------------------------------------
-    # B-08: Brute-force throttle (in-memory)
+    # B-08 / M5: Brute-force throttle.
+    #
+    # Persisted to the ``auth_throttle`` table when the injected user
+    # repository is backed by a real database (production and most tests),
+    # so a restart cannot be used to reset a lockout counter. Falls back to
+    # an in-memory dict only when no real DB is available (e.g. a unit test
+    # that injects a bare mock repository) — same behavior as before M5.
     # ------------------------------------------------------------------
+
+    def _throttle_db(self) -> DatabaseConnection | None:
+        db = getattr(self._users, "_db", None)
+        return db if isinstance(db, DatabaseConnection) else None
+
+    def _throttle_now(self) -> float:
+        # Wall clock when persisted (must be comparable across a restart);
+        # monotonic clock for the in-memory fallback, as before.
+        return time.time() if self._throttle_db() is not None else time.monotonic()
+
+    def _get_throttle_record(self, key: str) -> tuple[int, float] | None:
+        db = self._throttle_db()
+        if db is None:
+            return self._throttle.get(key)
+        row = db.fetch_one(
+            "SELECT attempt_count, first_attempt_at FROM auth_throttle WHERE throttle_key = ?",
+            (key,),
+        )
+        if row is None:
+            return None
+        return row["attempt_count"], row["first_attempt_at"]
+
+    def _set_throttle_record(self, key: str, count: int, first_ts: float) -> None:
+        db = self._throttle_db()
+        if db is None:
+            self._throttle[key] = (count, first_ts)
+            return
+        db.execute(
+            "INSERT INTO auth_throttle (throttle_key, attempt_count, first_attempt_at) "
+            "VALUES (?, ?, ?) "
+            "ON CONFLICT(throttle_key) DO UPDATE SET "
+            "attempt_count = excluded.attempt_count, first_attempt_at = excluded.first_attempt_at",
+            (key, count, first_ts),
+        )
+        db.commit()
+
+    def _delete_throttle_record(self, key: str) -> None:
+        db = self._throttle_db()
+        if db is None:
+            self._throttle.pop(key, None)
+            return
+        db.execute("DELETE FROM auth_throttle WHERE throttle_key = ?", (key,))
+        db.commit()
 
     def _check_throttle(self, key: str) -> None:
         """Raise ValueError if the key is currently locked out.
@@ -760,12 +854,12 @@ class AuthService:
         After _MAX_ATTEMPTS failures within the window, any attempt is blocked
         for _LOCKOUT_SECONDS seconds from the FIRST failure.
         """
-        record = self._throttle.get(key)
+        record = self._get_throttle_record(key)
         if record is None:
             return
         count, first_ts = record
         if count >= _MAX_ATTEMPTS:
-            elapsed = time.monotonic() - first_ts
+            elapsed = self._throttle_now() - first_ts
             if elapsed < _LOCKOUT_SECONDS:
                 remaining = int(_LOCKOUT_SECONDS - elapsed)
                 raise ValueError(
@@ -773,18 +867,19 @@ class AuthService:
                 )
             else:
                 # Lockout expired — reset
-                del self._throttle[key]
+                self._delete_throttle_record(key)
 
     def _record_failure(self, key: str, user_id: int | None, reason: str) -> None:
         """Increment failure count and optionally log to audit."""
-        now = time.monotonic()
-        if key in self._throttle:
-            count, first_ts = self._throttle[key]
-            self._throttle[key] = (count + 1, first_ts)
+        now = self._throttle_now()
+        record = self._get_throttle_record(key)
+        if record is not None:
+            count, first_ts = record
+            self._set_throttle_record(key, count + 1, first_ts)
         else:
-            self._throttle[key] = (1, now)
+            self._set_throttle_record(key, 1, now)
 
-        count_after = self._throttle[key][0]
+        count_after = self._get_throttle_record(key)[0]
         logger.warning("Auth failure [%s] attempt %d: %s", key, count_after, reason)
 
         # Audit trail — non-fatal
@@ -803,13 +898,13 @@ class AuthService:
 
     def _reset_throttle(self, key: str) -> None:
         """Clear failure count after a successful authentication."""
-        self._throttle.pop(key, None)
+        self._delete_throttle_record(key)
 
     def get_throttle_state(self, key: str) -> tuple[int, bool]:
         """Return (attempt_count, is_locked_out) for a given key (testing/debug)."""
-        record = self._throttle.get(key)
+        record = self._get_throttle_record(key)
         if record is None:
             return 0, False
         count, first_ts = record
-        is_locked = count >= _MAX_ATTEMPTS and (time.monotonic() - first_ts) < _LOCKOUT_SECONDS
+        is_locked = count >= _MAX_ATTEMPTS and (self._throttle_now() - first_ts) < _LOCKOUT_SECONDS
         return count, is_locked

@@ -27,6 +27,7 @@ def setup():
 
     call("login", {"pin": "1234"})
     call("open_shift")
+    call("session.open", {"station": "ALL", "opening_float_egp": 0})
     yield bridge, db, call
     DatabaseConnection.reset()
 

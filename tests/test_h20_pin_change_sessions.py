@@ -47,8 +47,8 @@ from broast_pos.infrastructure.printing.printer_manager import PrinterManager
 from broast_pos.infrastructure.web_bridge.bridge import POSBridge
 
 SEED_ADMIN_PIN = "1234"   # admin B (seeded)
-ADMIN_A_PIN = "5678"      # admin A (created in the fixture)
-NEW_PIN = "9999"
+ADMIN_A_PIN = "627419"      # admin A (created in the fixture)
+NEW_PIN = "648273"
 
 
 @pytest.fixture(scope="session")
@@ -204,7 +204,7 @@ class TestOtherAdminChangesPin:
 
         res = station_1.call("create_user", {
             "username": "intruder", "display_name": "Intruder",
-            "role": "admin", "pin": "4321",
+            "role": "admin", "pin": "739521",
         })
         assert res["success"] is False
         assert _user_count(db) == users_before

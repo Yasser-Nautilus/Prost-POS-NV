@@ -1,7 +1,7 @@
 import { ManagerApprovalDialog } from "../components/ManagerApprovalDialog";
 import React, { useState, useEffect, useCallback } from "react";
 import {
-  Eye, RefreshCw, Loader2, X, Printer,
+  Eye, RefreshCw, Loader2, X, Printer, RotateCcw,
   UtensilsCrossed, Truck, Package, ShoppingBag, History, Archive, Clock, HandCoins
 } from "lucide-react";
 
@@ -360,7 +360,7 @@ function formatClock(dateStr: string | null): string {
   return d.toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
 }
 
-const HistoryTable: React.FC<{ orders: any[]; onReprint: (id: number) => void; printingId: number | null }> = ({ orders, onReprint, printingId }) => (
+const HistoryTable: React.FC<{ orders: any[]; onReprint: (id: number) => void; printingId: number | null; onRefund: (id: number) => void }> = ({ orders, onReprint, printingId, onRefund }) => (
   <table className="w-full text-sm">
     <thead>
       <tr className="bg-brand-card/80 text-gray-400 text-xs">
@@ -371,6 +371,7 @@ const HistoryTable: React.FC<{ orders: any[]; onReprint: (id: number) => void; p
         <th className="py-2.5 px-3 text-center">الوقت</th>
         <th className="py-2.5 px-3 text-center font-mono">الإجمالي</th>
         <th className="py-2.5 px-3 text-center">نسخة</th>
+        <th className="py-2.5 px-3 text-center">استرجاع</th>
       </tr>
     </thead>
     <tbody>
@@ -397,6 +398,19 @@ const HistoryTable: React.FC<{ orders: any[]; onReprint: (id: number) => void; p
               {(order.total || 0).toFixed(2)} ج.م
             </td>
             <td className="py-2.5 px-3 text-center"><ReprintButton order={order} onReprint={onReprint} printingId={printingId} /></td>
+            <td className="py-2.5 px-3 text-center">
+              {/* M8: a completed order can still be refunded/voided, manager-gated,
+                  with a reversing ledger entry — same path as an in-flight cancel. */}
+              {order.status === "completed" && (
+                <button
+                  onClick={() => onRefund(order.id)}
+                  className="min-h-11 min-w-11 px-2.5 bg-amber-950/20 text-amber-400 border border-amber-900/30 hover:bg-amber-950/40 rounded-lg text-[10px] font-bold flex items-center justify-center mx-auto transition-all"
+                  title="استرجاع طلب مكتمل (موافقة مدير مطلوبة)"
+                >
+                  <RotateCcw size={14} />
+                </button>
+              )}
+            </td>
           </tr>
         );
       })}
@@ -604,7 +618,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({ onResumeOrder, onHan
               <span className="font-bold text-sm">كل الطلبات المنتهية</span>
               <span className="ml-auto bg-black/20 text-xs font-bold px-2 py-0.5 rounded-full">{history.length}</span>
             </div>
-            <HistoryTable orders={history} onReprint={handleReprint} printingId={printingId} />
+            <HistoryTable orders={history} onReprint={handleReprint} printingId={printingId} onRefund={handleCancelClick} />
           </div>
         )
       ) : filteredOrders.length === 0 ? (
@@ -662,30 +676,41 @@ export const TrackingView: React.FC<TrackingViewProps> = ({ onResumeOrder, onHan
         })
       )}
 
-      {/* Cancel Dialog — cashier stays logged in; a manager types their PIN
-          and the reason. The PIN identifies which manager approved. */}
-      <ManagerApprovalDialog
-        isOpen={showCancelDialog}
-        title="إلغاء الطلب"
-        subtitle={pendingCancelOrderId ? `الطلب رقم ${(orders.find((o: any) => o.id === pendingCancelOrderId)?.invoice_no) || pendingCancelOrderId}` : undefined}
-        reasonLabel="سبب الإلغاء (مطلوب)"
-        confirmLabel="تأكيد الإلغاء"
-        onClose={() => setShowCancelDialog(false)}
-        onConfirm={async (pin, reason) => {
-          if (!pendingCancelOrderId) return;
-          try {
-            await bridge.call("cancel_order", {
-              order_id: pendingCancelOrderId,
-              manager_pin: pin,
-              reason,
-            });
-          } catch (e: any) {
-            return "فشل الإلغاء: " + e.message;
-          }
-          setShowCancelDialog(false);
-          fetchOrders();
-        }}
-      />
+      {/* Cancel/Refund Dialog — cashier stays logged in; a manager types their
+          PIN and the reason. The PIN identifies which manager approved. The
+          target order may be a live one (in `orders`) or, for M8, an already
+          completed one found only in `history`. */}
+      {(() => {
+        const pendingOrder =
+          orders.find((o: any) => o.id === pendingCancelOrderId) ||
+          history.find((o: any) => o.id === pendingCancelOrderId);
+        const isRefund = pendingOrder?.status === "completed";
+        return (
+          <ManagerApprovalDialog
+            isOpen={showCancelDialog}
+            title={isRefund ? "استرجاع طلب مكتمل" : "إلغاء الطلب"}
+            subtitle={pendingCancelOrderId ? `الطلب رقم ${pendingOrder?.invoice_no || pendingCancelOrderId}` : undefined}
+            reasonLabel={isRefund ? "سبب الاسترجاع (مطلوب)" : "سبب الإلغاء (مطلوب)"}
+            confirmLabel={isRefund ? "تأكيد الاسترجاع" : "تأكيد الإلغاء"}
+            onClose={() => setShowCancelDialog(false)}
+            onConfirm={async (pin, reason) => {
+              if (!pendingCancelOrderId) return;
+              try {
+                await bridge.call("cancel_order", {
+                  order_id: pendingCancelOrderId,
+                  manager_pin: pin,
+                  reason,
+                });
+              } catch (e: any) {
+                return "فشل الإلغاء: " + e.message;
+              }
+              setShowCancelDialog(false);
+              fetchOrders();
+              if (isHistory) fetchHistory();
+            }}
+          />
+        );
+      })()}
 
       {/* Customer History Modal */}
       {historyCustomerId !== null && (

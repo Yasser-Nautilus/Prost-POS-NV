@@ -29,6 +29,7 @@ def env():
 
     call("login", {"pin": "1234"})
     call("open_shift")
+    call("session.open", {"station": "ALL", "opening_float_egp": 0})
     yield bridge, db, call
     DatabaseConnection.reset()
 
@@ -84,10 +85,10 @@ def test_park_logout_login_resume_confirm_once(env):
 
 def test_drafts_are_scoped_to_authenticated_user_not_payload_or_slot(env):
     bridge, db, call = env
-    bridge._auth.create_user("other", "Other", UserRole.CASHIER, "5678", cashier_slot=1)
+    bridge._auth.create_user("other", "Other", UserRole.CASHIER, "6093", cashier_slot=1)
     park(call)
     call("logout")
-    call("login", {"pin": "5678"})
+    call("login", {"pin": "6093"})
     assert call("get_parked_orders", {"user_id": 1}) == []
     call("resume_parked_order", {"index": 0, "user_id": 1}, ok=False)
     login_again(call)
@@ -216,7 +217,7 @@ def test_existing_v6_upgrade_preserves_drafts_and_sales(env):
     db.commit()
     initialise_database(db)
     initialise_database(db)
-    assert db.fetch_one("SELECT version FROM schema_version")["version"] == 15
+    assert db.fetch_one("SELECT version FROM schema_version")["version"] == 18
     assert count(db, "parked_order_drafts") == 1
     assert count(db, "orders") == 0
 
@@ -260,7 +261,7 @@ def test_recovered_removal_still_requires_manager_pin(env):
 def test_user_cannot_update_or_consume_another_users_draft(env):
     bridge, db, call = env
     park(call)
-    other = bridge._auth.create_user("other", "Other", UserRole.CASHIER, "5678")
+    other = bridge._auth.create_user("other", "Other", UserRole.CASHIER, "6093")
     repo = ParkedDraftRepository(db)
     draft_id, order = repo.list_for_user(bridge._current_user.id)[0]
     with pytest.raises(ValueError):
@@ -302,5 +303,5 @@ def test_existing_v6_without_draft_table_upgrades(env):
     db.execute("UPDATE schema_version SET version=6")
     db.commit()
     initialise_database(db)
-    assert db.fetch_one("SELECT version FROM schema_version")["version"] == 15
+    assert db.fetch_one("SELECT version FROM schema_version")["version"] == 18
     assert count(db, "parked_order_drafts") == 0

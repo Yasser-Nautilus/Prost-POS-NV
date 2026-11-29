@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { Users, Plus, Edit3, UserX, UserCheck, Trash2, RefreshCw, Loader2, X, Check, Shield } from "lucide-react";
+import { Users, Plus, Edit3, UserX, UserCheck, Trash2, RefreshCw, Loader2, X, Check, Shield, DatabaseBackup, History } from "lucide-react";
 import { bridge } from "../bridge";
 import { useConfirm } from "../components/ConfirmDialog";
 import { INVALID_PHONE_MSG, capPhoneInput, normalizeEgyptianMobile } from "../phone";
+import { showToast } from "../components/ToastHost";
 
 interface UsersViewProps {
   currentUser: any;
@@ -64,6 +65,62 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser }) => {
   const [phoneError, setPhoneError] = useState("");
 
   const isAdmin = currentUser?.role === "admin";
+
+  // M4: data safety — admin-only backup list + on-demand backup + restore
+  // to a new file (never overwrites the live database).
+  const [backups, setBackups] = useState<any[]>([]);
+  const [backupsLoading, setBackupsLoading] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+
+  const fetchBackups = async () => {
+    if (!isAdmin) return;
+    setBackupsLoading(true);
+    try {
+      const res = await bridge.call<any[]>("list_backups");
+      setBackups(res || []);
+    } catch (e) {
+      showToast(e);
+    } finally {
+      setBackupsLoading(false);
+    }
+  };
+
+  const handleCreateBackupNow = async () => {
+    setBackupBusy(true);
+    try {
+      const res = await bridge.call<{ path: string }>("create_backup_now");
+      showToast(`تم إنشاء نسخة احتياطية: ${res.path}`);
+      await fetchBackups();
+    } catch (e) {
+      showToast(e);
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleRestoreBackup = async (sourcePath: string) => {
+    const destination = `${sourcePath}.restored-${Date.now()}.db`;
+    const ok = await showConfirm(
+      `استعادة هذه النسخة الاحتياطية إلى ملف جديد منفصل؟\n${destination}\n\nلن يتم استبدال قاعدة البيانات الحالية — راجع الملف الناتج قبل التبديل إليه يدوياً.`,
+    );
+    if (!ok) return;
+    setBackupBusy(true);
+    try {
+      const res = await bridge.call<{ path: string }>("restore_backup", {
+        source_path: sourcePath, destination_path: destination,
+      });
+      showToast(`تم إنشاء نسخة مستعادة في: ${res.path}`);
+    } catch (e) {
+      showToast(e);
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchBackups();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin]);
 
   const fetchUsers = async () => {
     setLoading(true);
@@ -301,9 +358,9 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser }) => {
               <div className="flex gap-2 pt-1">
                 <button
                   onClick={() => openEditUser(user)}
-                  className="flex-1 py-1.5 text-xs font-bold text-brand-red border border-brand-red/30 bg-brand-red/5 hover:bg-brand-red/10 rounded-lg flex items-center justify-center gap-1.5 transition-all"
+                  className="flex-1 min-h-11 px-3 text-sm font-bold text-brand-red border border-brand-red/30 bg-brand-red/5 hover:bg-brand-red/10 rounded-lg flex items-center justify-center gap-1.5 transition-all"
                 >
-                  <Edit3 size={12} />
+                  <Edit3 size={16} />
                   تعديل
                 </button>
                 {!user.is_active && (
@@ -311,30 +368,32 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser }) => {
                     onClick={() => handleReactivate(user.id, user.display_name)}
                     aria-label="إعادة تفعيل الحساب"
                     title="إعادة تفعيل الحساب"
-                    className="py-1.5 px-3 text-xs font-bold text-green-400 border border-green-900/30 bg-green-950/20 hover:bg-green-950/40 rounded-lg flex items-center justify-center gap-1.5 transition-all"
+                    className="min-h-11 min-w-11 px-3 text-sm font-bold text-green-400 border border-green-900/30 bg-green-950/20 hover:bg-green-950/40 rounded-lg flex items-center justify-center gap-1.5 transition-all"
                   >
-                    <UserCheck size={12} />
+                    <UserCheck size={16} />
                     تفعيل
+                  </button>
+                )}
+                {/* Deactivate (amber, reversible) is kept visually distinct from
+                    Delete (red, permanent) so the two are never confused at a glance. */}
+                {user.is_active && (
+                  <button
+                    onClick={() => handleDeactivate(user.id, user.display_name)}
+                    aria-label="تعطيل الحساب (يمكن التراجع لاحقاً)"
+                    title="تعطيل الحساب (يمكن التراجع لاحقاً)"
+                    className="min-h-11 min-w-11 px-3 text-sm font-bold text-amber-400 border border-amber-900/30 bg-amber-950/20 hover:bg-amber-950/40 rounded-lg flex items-center justify-center transition-all"
+                  >
+                    <UserX size={16} />
                   </button>
                 )}
                 {user.role !== "admin" && (
                   <button
                     onClick={() => handleDelete(user.id, user.display_name)}
-                    aria-label="حذف المستخدم"
-                    title="حذف المستخدم"
-                    className="py-1.5 px-3 text-xs font-bold text-red-400 border border-red-900/30 bg-red-950/20 hover:bg-red-950/40 rounded-lg flex items-center justify-center transition-all"
+                    aria-label="حذف المستخدم نهائياً"
+                    title="حذف المستخدم نهائياً"
+                    className="min-h-11 min-w-11 px-3 text-sm font-bold text-red-400 border border-red-900/30 bg-red-950/20 hover:bg-red-950/40 rounded-lg flex items-center justify-center transition-all"
                   >
-                    <Trash2 size={12} />
-                  </button>
-                )}
-                {user.is_active && (
-                  <button
-                    onClick={() => handleDeactivate(user.id, user.display_name)}
-                    aria-label="تعطيل الحساب"
-                    title="تعطيل الحساب"
-                    className="py-1.5 px-3 text-xs font-bold text-red-400 border border-red-900/30 bg-red-950/20 hover:bg-red-950/40 rounded-lg flex items-center justify-center transition-all"
-                  >
-                    <UserX size={12} />
+                    <Trash2 size={16} />
                   </button>
                 )}
               </div>
@@ -342,6 +401,71 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser }) => {
           </div>
         ))}
       </div>
+
+      {/* M4/M10: Data safety — admin-only backups panel */}
+      {isAdmin && (
+        <div className="bg-brand-card p-6 rounded-3xl border border-brand-border/50 space-y-4">
+          <div className="flex justify-between items-center">
+            <h3 className="text-lg font-bold text-brand-red flex items-center gap-2">
+              <DatabaseBackup size={20} />
+              النسخ الاحتياطية
+            </h3>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleCreateBackupNow}
+                disabled={backupBusy}
+                className="py-2 px-4 bg-brand-red text-brand-dark hover:bg-opacity-90 rounded-xl text-sm font-bold flex items-center gap-1.5 transition-all disabled:opacity-50"
+              >
+                {backupBusy ? <Loader2 size={16} className="animate-spin" /> : <DatabaseBackup size={16} />}
+                نسخة احتياطية الآن
+              </button>
+              <button
+                onClick={fetchBackups}
+                className="p-2 bg-brand-card border border-brand-border/40 hover:border-brand-red text-gray-400 hover:text-brand-red rounded-xl transition-all"
+              >
+                <RefreshCw size={16} />
+              </button>
+            </div>
+          </div>
+
+          {backupsLoading ? (
+            <div className="flex justify-center py-6"><Loader2 className="animate-spin text-brand-red" size={24} /></div>
+          ) : backups.length === 0 ? (
+            <p className="text-xs text-gray-500">لا توجد نسخ احتياطية بعد — تُنشأ كل ساعة تلقائياً وعند إغلاق اليوم</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-sm">
+                <thead>
+                  <tr className="text-gray-400 border-b border-brand-border/40">
+                    <th className="pb-2 flex items-center gap-1.5"><History size={14} />الملف</th>
+                    <th className="pb-2">التاريخ</th>
+                    <th className="pb-2">الحجم</th>
+                    <th className="pb-2 text-left">الإجراءات</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {backups.map((b) => (
+                    <tr key={b.path} className="border-b border-brand-border/20 text-gray-300">
+                      <td className="py-2 font-mono text-xs">{b.name}</td>
+                      <td className="py-2 text-xs">{b.modified_at}</td>
+                      <td className="py-2 text-xs">{(b.size_bytes / 1024).toFixed(0)} KB</td>
+                      <td className="py-2 text-left">
+                        <button
+                          onClick={() => handleRestoreBackup(b.path)}
+                          disabled={backupBusy}
+                          className="py-1 px-3 text-xs font-bold text-brand-teal border border-brand-teal/30 bg-brand-teal/5 hover:bg-brand-teal/10 rounded-lg disabled:opacity-50"
+                        >
+                          استعادة إلى ملف جديد
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* User Form Modal */}
       {showForm && (
@@ -413,10 +537,13 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser }) => {
                     value={formPin}
                     onChange={(e) => setFormPin(e.target.value)}
                     placeholder="أرقام 0-9 فقط"
-                    minLength={4}
+                    minLength={formRole === "manager" ? 6 : 4}
                     className="w-full bg-brand-card border border-brand-border/50 rounded-xl p-2.5 text-white placeholder-gray-600 focus:outline-none focus:border-brand-red font-mono text-center text-xl tracking-widest"
                   />
-                  <p className="text-xs text-gray-400 mt-1">4 أرقام إنجليزية (0-9) على الأقل للرمز الجديد</p>
+                  <p className="text-xs text-gray-400 mt-1">
+                    {formRole === "manager" ? "6 أرقام إنجليزية (0-9) على الأقل" : "4 أرقام إنجليزية (0-9) على الأقل"}
+                    {" — غير أرقام متكررة أو متتالية (مثل 1111 أو 1234)"}
+                  </p>
                 </div>
                 )}
               </div>

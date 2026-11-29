@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { BarChart3, TrendingUp, DollarSign, RefreshCw, Printer, Eye, X, Loader2 } from "lucide-react";
+import { BarChart3, TrendingUp, DollarSign, RefreshCw, Printer, Eye, X, Loader2, Download } from "lucide-react";
 import { bridge } from "../bridge";
 import { PeriodReports } from "../components/PeriodReports";
 import { DriverStats } from "../components/DriverStats";
+import { showToast } from "../components/ToastHost";
 
 interface ReportsViewProps {
   currentUser: any;
@@ -32,6 +33,21 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser: _currentU
   const [detailShift, setDetailShift] = useState<any>(null);
   const [detailSummary, setDetailSummary] = useState<any>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  // M10: CSV export of today's sales (date range kept simple — today only,
+  // matching the other reports on this screen).
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const res = await bridge.call<{ path: string }>("export_sales_csv");
+      showToast(`تم حفظ ملف CSV: ${res.path}`);
+    } catch (e) {
+      showToast(e);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const fetchReportData = async () => {
     setLoading(true);
@@ -231,12 +247,22 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser: _currentU
             <BarChart3 size={22} />
             سجل تقارير الورديات السابقة
           </h3>
-          <button
-            onClick={fetchReportData}
-            className="p-2 bg-brand-surface border border-brand-border/60 hover:border-brand-red text-white rounded-lg active:scale-95 transition-all"
-          >
-            <RefreshCw size={16} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleExportCsv}
+              disabled={exporting}
+              className="flex items-center gap-2 px-3 py-2 bg-brand-surface border border-brand-border/60 hover:border-brand-red text-white rounded-lg active:scale-95 transition-all text-sm disabled:opacity-50"
+            >
+              {exporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+              تصدير مبيعات اليوم CSV
+            </button>
+            <button
+              onClick={fetchReportData}
+              className="p-2 bg-brand-surface border border-brand-border/60 hover:border-brand-red text-white rounded-lg active:scale-95 transition-all"
+            >
+              <RefreshCw size={16} />
+            </button>
+          </div>
         </div>
 
         {/* Shift log table */}

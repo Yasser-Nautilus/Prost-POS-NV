@@ -8,7 +8,7 @@ Covers:
   FR-SES-7  do_handover: HANDOVER_OUT + HANDOVER_IN + correct opening float
   FR-SES-3  OrderService station routing: COUNTER→delivery rejected,
             DELIVERY→takeaway rejected, ALL→anything allowed,
-            no-session → graceful skip (legacy mode)
+            no own open session → order rejected (M6, 2026-11-26 audit)
   Ledger    OPENING_FLOAT created on open, ADJUSTMENT on variance, balance correct
 """
 from __future__ import annotations
@@ -485,12 +485,21 @@ class TestStationRouting:
         result = svc.create_order(self._takeaway_order(), cashier_id=2, cashier_name="Cashier")
         assert result is not None
 
-    def test_no_session_skips_routing_gracefully(self):
-        """If cashier has no open session → routing skipped, order proceeds."""
+    def test_no_session_rejects_order(self):
+        """No open drawer for this user → order rejected (M6, 2026-11-26 audit).
+
+        An order placed with no cash session behind it could be sent to the
+        kitchen but then never paid (no drawer to post the sale to).
+        """
         svc = self._make_order_svc([])   # no sessions
-        # Should not raise for delivery or takeaway
-        result = svc.create_order(self._delivery_order(), cashier_id=2, cashier_name="Cashier")
-        assert result is not None
+        with pytest.raises(ValueError, match="درج الكاشير"):
+            svc.create_order(self._delivery_order(), cashier_id=2, cashier_name="Cashier")
+
+    def test_other_users_open_session_does_not_count(self):
+        """Another cashier's open drawer does not let this user create orders."""
+        svc = self._make_order_svc([self._session(user_id=99, station=Station.ALL)])
+        with pytest.raises(ValueError, match="درج الكاشير"):
+            svc.create_order(self._takeaway_order(), cashier_id=2, cashier_name="Cashier")
 
     def test_counter_can_create_takeaway(self):
         svc = self._make_order_svc([self._session(user_id=2, station=Station.COUNTER)])

@@ -175,7 +175,7 @@ def test_visible_single_trip_then_day_expense_and_completed_state(qapp, monkeypa
     db.execute("UPDATE cashier_sessions SET station='ALL'")
     db.commit()
     driver = call("create_user", {"username": "ali", "display_name": "علي", "role": "cashier",
-                                  "pin": "3333", "phone": "01012345678", "cashier_slot": None})["id"]
+                                  "pin": "6052", "phone": "01012345678", "cashier_slot": None})["id"]
     zone = next(z for z in call("get_active_zones") if "شارع الانتاج" in z["name"])
     call("update_zone", {"zone_id": zone["id"], "delivery_fee": 65})
     client = POSUserClient(bridge)
@@ -335,7 +335,7 @@ def test_visible_tracking_receipt_reprint_current_and_historical(qapp, monkeypat
     _call(c, "logout")
     shell, b = _show(c.bridge)
     try:
-        _login(b, "2222")
+        _login(b, "4071")
         for width in (1280, 1920):
             shell.resize(width, 900)
             b.click("متابعة الطلبات")

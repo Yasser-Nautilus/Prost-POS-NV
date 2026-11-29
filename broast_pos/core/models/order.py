@@ -126,6 +126,11 @@ class Order:
     service_amount: float = 0.0
     total: float = 0.0
 
+    # M8: gratuity — deliberately NOT part of `total`/`compute_total()` and
+    # never counted in a revenue report; it is cash the customer handed over
+    # on top of the bill, tracked on its own.
+    tip_amount: float = 0.0
+
     # Payment
     payment_method: PaymentMethod | None = None
     amount_paid: float = 0.0

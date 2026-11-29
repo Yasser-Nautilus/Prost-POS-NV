@@ -51,8 +51,8 @@ def test_bridge_requires_customer_match_and_authenticated_login(env):
     call("delete_customer_address", {"address_id": address["id"]}, ok=False)
     call("logout")
     call("delete_customer_address", {"customer_id": customer["id"], "address_id": address["id"]}, ok=False)
-    bridge._auth.create_user("cashier", "Cashier", UserRole.CASHIER, "5678")
-    call("login", {"pin": "5678"})
+    bridge._auth.create_user("cashier", "Cashier", UserRole.CASHIER, "4071")
+    call("login", {"pin": "4071"})
     call("delete_customer_address", {"customer_id": customer["id"], "address_id": address["id"]})
     call("delete_customer_address", {"customer_id": customer["id"], "address_id": address["id"]}, ok=False)
     assert db.fetch_one("SELECT count(*) n FROM customers")["n"] == 2
@@ -61,6 +61,7 @@ def test_bridge_requires_customer_match_and_authenticated_login(env):
 def test_removal_preserves_order_history_snapshots_and_blocks_new_selection(env):
     bridge, db, call, customer, address, _ = env
     call("open_shift")
+    call("session.open", {"station": "ALL", "opening_float_egp": 0})
     call("new_order", {"order_type": "delivery"})
     call("add_item", {"product_id": 1})
     info = {"customer_id": customer["id"], "phone": customer["phone"], "name": customer["name"],
@@ -108,7 +109,7 @@ def test_v8_address_migration_defaults_active_and_keeps_data(env):
     db.commit()
     initialise_database(db)
     initialise_database(db)
-    assert db.fetch_one("SELECT version FROM schema_version")["version"] == 15
+    assert db.fetch_one("SELECT version FROM schema_version")["version"] == 18
     assert db.fetch_one("SELECT is_active FROM customer_addresses WHERE id=?", (address["id"],))["is_active"] == 1
 
 

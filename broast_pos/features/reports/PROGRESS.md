@@ -98,3 +98,9 @@ The reporting system generates financial and operational reports at daily, shift
 - `reports_controller.py`: database errors are raised with a clear Arabic message and returned as `success: false` instead of zeros; `print_daily_summary()` passes the correct data shape and returns an error string [#78, #84, #98].
 - Monthly and yearly reports (manager and above); period reports count paid orders only; driver stats report [#95, #98, #100].
 - Report endpoints in the bridge need manager role [#80].
+
+---
+
+## Update 2026-11-28 (M10 CSV sales export, fix/expense-own-drawer branch, PR #114)
+
+- `report_service.py`: new `export_sales_csv(start_date, end_date)` — renders completed/cancelled orders in range as CSV (invoice, type, status, table, subtotal, discount, total, payment method, paid flag, cancel reason, timestamps, cashier). Backed by a new `OrderRepository.get_finished_for_range()`. Reachable via the bridge's `export_sales_csv` action (manager/admin) and a new button on `ReportsView`. Full detail in [`broast_pos/operations/PROGRESS.md`](../../operations/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, finding M10.

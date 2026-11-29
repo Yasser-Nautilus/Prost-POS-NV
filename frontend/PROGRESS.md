@@ -193,3 +193,41 @@ The bridge exposes actions for all implemented features:
 - `bridge.ts`: `ordersChanged` listener (plus a mock-mode emit) and `sessionLastDay()`.
 
 ---
+
+## Update 2026-11-28 (M4 + M10 data safety, fix/expense-own-drawer branch, in progress)
+
+- `ReportsView`: a "تصدير مبيعات اليوم CSV" button calling the new `export_sales_csv` bridge action; shows the saved file path in a toast.
+- `UsersView`: a new admin-only "النسخ الاحتياطية" panel — lists backups (name/date/size) via `list_backups`, "نسخة احتياطية الآن" (`create_backup_now`), and a per-row "استعادة إلى ملف جديد" (`restore_backup`) with a confirm dialog explaining it writes a new file and never touches the live database. `tsc -b && vite build` clean.
+- Source: [[qa-audit-2026-11-26]] project memory, finding M4/M10.
+
+---
+
+## Update 2026-11-28 (M5 PIN policy, fix/expense-own-drawer branch, in progress)
+
+- `UsersView`: the PIN field's minimum length and hint text are role-aware (6 digits for manager, 4 otherwise) and mention the trivial-PIN rule (no repeated or sequential digits), matching the backend's `_validate_pin_policy`. `tsc -b && vite build` clean.
+- Source: [[qa-audit-2026-11-26]] project memory, finding M5.
+
+---
+
+## Update 2026-11-28 (M9 + L7 touch sizes and nav labels, fix/expense-own-drawer branch, in progress)
+
+- `App.tsx`: top-nav labels are now always visible, not hover/focus-only — a hover-only label never shows on a touchscreen, so an inactive tab was icon-only in practice.
+- `UsersView`: the per-user Edit/Reactivate/Deactivate/Delete action buttons are now at least 44×44px (`min-h-11`/`min-w-11`, icons 16px, text `text-sm`), up from the previous ~38×30px. Deactivate (reversible) is now amber, visually distinct from the red, permanent Delete — previously both used the same red styling and sat adjacent, risking a mis-tap; their `aria-label`/`title` now also say so explicitly. `tsc -b && vite build` clean.
+- Source: [[qa-audit-2026-11-26]] project memory, finding M9/L7.
+
+---
+
+## Update 2026-11-28 (M8: refund after completion + tips, fix/expense-own-drawer branch, in progress)
+
+- `TrackingView`: the order-history table now has a "استرجاع" column — an amber refund button for any `completed` order, manager-PIN-gated through the same `ManagerApprovalDialog` as an ordinary cancel (title/labels switch to "استرجاع طلب مكتمل" for this case). The live board tables (dine-in/delivery/takeaway) are unaffected — `get_active_orders` already excludes completed orders, so a completed order only ever shows up in history.
+- `PaymentDialog`: new optional "إكرامية" (tip) input, shown outside split-payment mode. Change/quick-cash/Numpad all compute against bill+tip; `onConfirm` now also passes the tip amount. `POSView.handlePaymentConfirm` forwards it to the backend as `tip_amount`.
+- `tsc -b && vite build` clean. Source: [[qa-audit-2026-11-26]] project memory, finding M8.
+
+---
+
+## Update 2026-11-28 (L4: double-tap on Pay, fix/expense-own-drawer branch, in progress)
+
+- `POSView.handlePaymentConfirm`: a double-tap on Pay sends the same `complete_payment` request twice; the second one's backend response is (correctly, unchanged) a rejection, since the order is already paid and completed. Previously that rejection surfaced as a plain error ("فشل تسجيل الدفع") — telling the cashier the opposite of what actually happened. The `catch` block now special-cases the "الطلب مكتمل بالفعل" message: closes the payment dialog, refreshes the order/parked-count, and shows "الطلب مدفوع ومؤكد بالفعل" instead. This was deliberately kept frontend-only — a backend reordering was tried first and reverted after it broke `test_prepaid_delivery_cash.py` (see `broast_pos/core/services/PROGRESS.md`).
+- `tsc -b && vite build` clean. Source: [[qa-audit-2026-11-26]] project memory, finding L4.
+
+---
