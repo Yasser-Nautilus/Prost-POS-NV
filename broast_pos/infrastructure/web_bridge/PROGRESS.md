@@ -209,3 +209,9 @@ The bridge contains 6 internal controller classes that handle specific action do
 - New `tests/test_regression_l_findings.py`. Full detail in [`broast_pos/core/services/PROGRESS.md`](../../core/services/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, findings L1/L6.
 
 ---
+
+## Update 2026-11-29 (Batch 7)
+
+- New actions: `get_app_settings` (any user), `set_app_settings` (admin, audited), `convert_order_type`, `remove_category`. `new_order` defaults to delivery. Orders carry `elapsed_seconds` and `seconds_to_dispatch` from the DB clock. Handover to the drawer owner is refused.
+
+---
