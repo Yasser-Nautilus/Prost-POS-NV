@@ -170,3 +170,9 @@ Handles all delivery-related bridge actions:
 - `DeliveryController.print_trip_sheet(driver_id, trip_id, ...)`: prints one trip's handover sheet (invoice, customer, cash due per order, online marked paid, cash and fees total) **without settling the trip**.
 
 ---
+
+## Update 2026-11-29 (Batch 7)
+
+- `settle_driver` auto checks the driver out after a day settlement; `get_available_drivers` returns `day_settled`; `get_driver_settlements` returns `settlement_kind`.
+
+---
