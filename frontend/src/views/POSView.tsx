@@ -8,7 +8,6 @@ import { useConfirm } from "../components/ConfirmDialog";
 import { DiscountDialog } from "../components/DiscountDialog";
 import { PaymentDialog } from "../components/PaymentDialog";
 import { CustomerLookup } from "../components/CustomerLookup";
-import { PinDialog } from "../components/PinDialog";
 import { ManagerApprovalDialog } from "../components/ManagerApprovalDialog";
 import { TableGrid } from "../components/TableGrid";
 
@@ -22,6 +21,10 @@ interface POSViewProps {
   // products when the cashier returns from the products-management screen.
   isActive?: boolean;
 }
+
+// Batch 7 (item 15): delivery is the shop's most used order type, so every
+// fresh order (app start, entering POS, after confirming) starts as delivery.
+const DEFAULT_ORDER_TYPE = "delivery";
 
 export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, onHandoverConsumed, isActive }) => {
   const { confirm: showConfirm, ConfirmUI } = useConfirm();
@@ -50,8 +53,6 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
   const [isCustomerLookupOpen, setIsCustomerLookupOpen] = useState(false);
   const [isTableGridOpen, setIsTableGridOpen] = useState(false);
   const [isParkedPanelOpen, setIsParkedPanelOpen] = useState(false);
-  const [showPinGate, setShowPinGate] = useState(false);
-  const [pendingDeleteIdx, setPendingDeleteIdx] = useState<number | null>(null);
   // Manager approval (PIN + reason) for removing items from a SAVED order.
   // Kept for the whole amendment so the cashier is asked once, then passed
   // to save_amendment. The cashier stays logged in.
@@ -64,6 +65,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
   const [commentDraft, setCommentDraft] = useState("");
 
   // Table occupancy state (table_no -> invoice label)
+  const [tableCount, setTableCount] = useState(12);
   const [occupiedTables, setOccupiedTables] = useState<Record<number, string>>({});
 
   // Load Categories on init
@@ -110,7 +112,14 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
 
   // Occupancy may have changed since the last look (other orders, payments)
   useEffect(() => {
-    if (isTableGridOpen) fetchTableState();
+    if (isTableGridOpen) {
+      fetchTableState();
+      // Batch 7 (items 3/4): the table count is an admin setting; the picker
+      // and the backend validation read the same value.
+      bridge.call<{ table_count: number }>("get_app_settings")
+        .then((r) => { if (r?.table_count > 0) setTableCount(r.table_count); })
+        .catch(() => {});
+    }
   }, [isTableGridOpen]);
 
   // Fetch products when category changes
@@ -124,6 +133,14 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
   // a category/item just added in "إدارة المنتجات" shows up without a restart.
   useEffect(() => {
     if (isActive) {
+      // Batch 7 (item 15): entering the POS screen starts on delivery, unless
+      // an order is in progress (items in the cart, or an amendment).
+      bridge.call("get_current_order").then((o: any) => {
+        if (o && o.order_type !== DEFAULT_ORDER_TYPE && !o.id && !(o.items?.length > 0)) {
+          setSelectedTable(null);
+          bridge.call("new_order", { order_type: DEFAULT_ORDER_TYPE }).catch(() => {});
+        }
+      }).catch(() => {});
       fetchCategories();
       if (selectedCatId !== null) fetchProducts(selectedCatId);
     }
@@ -172,8 +189,8 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
     try {
       let res = await bridge.call("get_current_order");
       if (!res) {
-        // Create new dine-in order by default
-        res = await bridge.call("new_order", { order_type: "dine_in" });
+        // Batch 7 (item 15): a fresh order starts as delivery, the shop's most used type
+        res = await bridge.call("new_order", { order_type: DEFAULT_ORDER_TYPE });
       }
       setCurrentOrder(res);
     } catch (e) {
@@ -272,9 +289,13 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
   };
 
   const handleDeleteItemClick = (idx: number) => {
-    // Saved order: removal always needs a manager PIN + a reason (who/why is
-    // recorded), even when the logged-in user is a manager.
-    if (currentOrder?.id) {
+    // Batch 7 (item 12): manager approval only for items already SAVED (sent
+    // to the kitchen: the item has a DB id). Items still in the unsent cart,
+    // or added during an amendment, are removed freely by anyone.
+    const item = currentOrder?.items?.[idx];
+    if (currentOrder?.id && item?.id) {
+      // Saved item: removal always needs a manager PIN + a reason (who/why is
+      // recorded), even when the logged-in user is a manager.
       const existing = amendApprovalRef.current;
       if (existing) {
         performDeleteItem(idx, existing.pin);
@@ -290,21 +311,12 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
       }
       return;
     }
-    // Per progress.md: cashiers need manager PIN to remove items; managers/admin can delete freely
-    if (currentUser?.role === "manager" || currentUser?.role === "admin") {
-      performDeleteItem(idx);
-    } else {
-      setPendingDeleteIdx(idx);
-      setShowPinGate(true);
-    }
+    performDeleteItem(idx);
   };
 
   const performDeleteItem = async (idx: number, managerPin?: string) => {
-    const targetIdx = idx !== undefined ? idx : pendingDeleteIdx;
-    if (targetIdx === null) return;
     try {
-      await bridge.call("remove_item", { index: targetIdx, ...(managerPin ? { manager_pin: managerPin } : {}) });
-      setPendingDeleteIdx(null);
+      await bridge.call("remove_item", { index: idx, ...(managerPin ? { manager_pin: managerPin } : {}) });
     } catch (e: any) {
       alert(e.message);
     }
@@ -448,7 +460,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
         // one. fetchCurrentOrder() would reload the saved order (with invoice_no),
         // keeping its items in the cart and staying in amending mode. new_order
         // resets the workspace so the cashier sees a clean "new order".
-        await bridge.call("new_order", { order_type: "dine_in" });
+        await bridge.call("new_order", { order_type: DEFAULT_ORDER_TYPE });
         await fetchCurrentOrder();
         fetchParkedCount();
         fetchTableState();
@@ -658,7 +670,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
   //   F9         checkout
   const anyDialogOpen =
     isDiscountOpen || isPaymentOpen || isCustomerLookupOpen || isTableGridOpen ||
-    isParkedPanelOpen || showPinGate || showAmendApproval || commentIdx !== null;
+    isParkedPanelOpen || showAmendApproval || commentIdx !== null;
   useEffect(() => {
     if (!isActive) return;
     const onKey = (e: KeyboardEvent) => {
@@ -683,10 +695,13 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
 
   return (
     <>
-    <div className="flex-1 flex flex-col md:flex-row h-[calc(100vh-64px)] overflow-hidden">
+    {/* Batch 7 (item 1): always side by side (cart narrower on small windows), never
+        stacked, so a half-width window cannot push the cart bar over the product cards.
+        flex-1/min-h-0 fills the main area exactly (the old 100vh-64px was taller than it). */}
+    <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
       
       {/* Right Column: Order Cart Workspace (40% width) */}
-      <div className="w-full md:w-[420px] bg-brand-surface border-l border-brand-border/60 flex flex-col min-h-0">
+      <div className="w-[300px] min-[640px]:w-[360px] lg:w-[420px] shrink-0 bg-brand-surface border-l border-brand-border/60 flex flex-col min-h-0">
         
         {/* Order Type Header */}
         <div className="p-4 bg-brand-card/80 border-b border-brand-border/40 space-y-3 shrink-0">
@@ -695,7 +710,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
             <div className="py-1.5 px-3 bg-yellow-900/20 border border-yellow-700/40 rounded-lg text-xs text-yellow-400 font-bold flex items-center justify-between">
               <span>⚠️ تعديل طلب موجود</span>
               <button
-                onClick={() => { amendApprovalRef.current = null; setIsAmending(false); bridge.call("new_order", { order_type: "dine_in" }); }}
+                onClick={() => { amendApprovalRef.current = null; setIsAmending(false); bridge.call("new_order", { order_type: DEFAULT_ORDER_TYPE }); }}
                 className="text-[10px] text-gray-400 hover:text-white"
               >
                 إلغاء التعديل
@@ -704,9 +719,9 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
           )}
           <div className="grid grid-cols-4 gap-2">
             {[
-              { id: "dine_in", name: "صالة" },
-              { id: "takeaway", name: "تيك أواي" },
               { id: "delivery", name: "دليفري" },
+              { id: "takeaway", name: "تيك أواي" },
+              { id: "dine_in", name: "صالة" },
               { id: "pickup", name: "استلام محل" }
             ].map((ot) => (
               <button
@@ -1055,7 +1070,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
       </div>
 
       {/* Left Column: Product Selection Area (60% width) */}
-      <div className="flex-1 flex flex-col bg-brand-dark">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-brand-dark">
         
         {/* Category horizontal bar & search */}
         <div className="p-4 bg-brand-card/30 border-b border-brand-border/40 flex flex-col md:flex-row gap-4 items-center justify-between">
@@ -1178,23 +1193,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
         onSelect={handleTableSelect}
         onClose={() => setIsTableGridOpen(false)}
         occupiedTables={occupiedTables}
-      />
-
-      <PinDialog
-        isOpen={showPinGate}
-        onClose={() => {
-          setShowPinGate(false);
-          setPendingDeleteIdx(null);
-        }}
-        onSuccess={(_managerUser, rawPin) => {
-          // Pass manager pin so bridge can audit the removal
-          if (pendingDeleteIdx !== null) {
-            bridge.call("remove_item", { index: pendingDeleteIdx, manager_pin: rawPin })
-              .then(() => setPendingDeleteIdx(null))
-              .catch((e: any) => alert(e.message));
-          }
-        }}
-        title="موافقة المدير مطلوبة لحذف عنصر من السلة"
+        tableCount={tableCount}
       />
 
       <ManagerApprovalDialog
