@@ -14,7 +14,7 @@ import datetime
 import logging
 from typing import TYPE_CHECKING
 
-from broast_pos.config import MAX_ITEM_QUANTITY, TABLE_COUNT
+from broast_pos.config import MAX_ITEM_QUANTITY
 from broast_pos.core.models.audit import AuditEventType
 from broast_pos.core.models.order import (
     Order,
@@ -872,8 +872,9 @@ class OrderService:
             raise ValueError("لا يمكن نقل طاولة طلب مكتمل أو ملغي")
         if new_table_number == order.table_no:
             return order
-        if not 1 <= new_table_number <= TABLE_COUNT:
-            raise ValueError(f"رقم الطاولة يجب أن يكون بين 1 و {TABLE_COUNT}")
+        table_limit = self._table_count()
+        if not 1 <= new_table_number <= table_limit:
+            raise ValueError(f"رقم الطاولة يجب أن يكون بين 1 و {table_limit}")
 
         # Reject if the target table is held by a different open order
         existing = self._orders.get_by_table(new_table_number)
@@ -882,6 +883,100 @@ class OrderService:
 
         order.table_no = new_table_number
         return self._orders.save(order)
+
+    def convert_order_type(
+        self,
+        order_id: int,
+        new_type: str,
+        actor,
+        table_no: int | None = None,
+        customer_phone: str | None = None,
+        customer_name: str | None = None,
+        customer_address: str | None = None,
+        zone_id: int | None = None,
+    ) -> Order:
+        """Batch 7 (item 8): change an open order to another type.
+
+        Any type to any type. The data the new type needs must be supplied
+        (dine-in: table, delivery: phone + address + zone, pickup: phone).
+        The delivery fee always comes from the zone row, never from the client.
+        Refused for paid, closed, dispatched or trip-assigned orders.
+        """
+        try:
+            target = OrderType(new_type)
+        except ValueError:
+            raise ValueError("نوع الطلب غير صالح")
+        order = self._orders.get_by_id(order_id)
+        if order is None:
+            raise ValueError("الطلب غير موجود")
+        if order.order_type == target:
+            raise ValueError("الطلب من نفس النوع بالفعل")
+        if order.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED,
+                            OrderStatus.OUT_FOR_DELIVERY, OrderStatus.DELIVERED):
+            raise ValueError("لا يمكن تغيير نوع طلب مكتمل أو ملغي أو خارج للتوصيل")
+        if order.is_paid:
+            raise ValueError("لا يمكن تغيير نوع طلب مدفوع بالفعل")
+        on_trip = self._db.fetch_one(
+            "SELECT 1 FROM delivery_trip_orders WHERE order_id = ? LIMIT 1", (order_id,)
+        )
+        if on_trip is not None:
+            raise ValueError("الطلب مسند لسائق، افصله من الرحلة أولاً")
+
+        before = {
+            "order_type": order.order_type.value, "table_no": order.table_no,
+            "delivery_fee": order.delivery_fee, "total": order.total,
+        }
+        phone = (customer_phone or order.customer_phone or "").strip()
+        address = (customer_address or order.customer_address or "").strip()
+        if target == OrderType.DINE_IN:
+            limit = self._table_count()
+            if not table_no or not 1 <= int(table_no) <= limit:
+                raise ValueError(f"رقم الطاولة يجب أن يكون بين 1 و {limit}")
+            existing = self._orders.get_by_table(int(table_no))
+            if existing is not None and existing.id != order_id:
+                raise ValueError("الطاولة مشغولة بطلب آخر")
+            order.table_no = int(table_no)
+        else:
+            order.table_no = None
+        if target == OrderType.DELIVERY:
+            if not phone:
+                raise ValueError("يجب إدخال رقم الهاتف للتوصيل")
+            if not address:
+                raise ValueError("يجب إدخال العنوان للتوصيل")
+            zone = self._db.fetch_one(
+                "SELECT name, delivery_fee FROM zones WHERE id = ? AND is_active = 1", (zone_id,)
+            ) if zone_id else None
+            if zone is None:
+                raise ValueError("يجب اختيار منطقة التوصيل")
+            order.customer_zone = zone["name"]
+            order.delivery_fee = float(zone["delivery_fee"])
+            if order.payment_method is None:
+                order.payment_method = PaymentMethod.CASH
+        else:
+            order.delivery_fee = 0.0
+            order.customer_zone = None
+            if target == OrderType.PICKUP and not phone:
+                raise ValueError("يجب إدخال رقم الهاتف للاستلام")
+        if target in (OrderType.DELIVERY, OrderType.PICKUP):
+            order.customer_phone = phone
+            order.customer_address = address if target == OrderType.DELIVERY else order.customer_address
+            if customer_name is not None:
+                order.customer_name = customer_name
+        order.order_type = target
+        self._compute_total(order)
+        saved = self._orders.save(order)
+        self._audit_svc.log_from_user(
+            event_type=AuditEventType.ORDER_TYPE_CONVERTED,
+            actor=actor,
+            order_id=order_id,
+            entity_type="order",
+            entity_id=order_id,
+            action=f"تحويل نوع الطلب إلى {target.value}",
+            before=before,
+            after={"order_type": target.value, "table_no": saved.table_no,
+                   "delivery_fee": saved.delivery_fee, "total": saved.total},
+        )
+        return saved
 
     def get_active_orders(self) -> list[Order]:
         """All non-completed, non-cancelled orders."""
@@ -980,6 +1075,12 @@ class OrderService:
             if not product.is_active:
                 raise ValueError(f"المنتج '{product.name}' غير متاح حالياً")
 
+    def _table_count(self) -> int:
+        """Admin-configured table count (app_settings), default config.TABLE_COUNT."""
+        from broast_pos.data.repositories.settings_repository import SettingsRepository
+
+        return SettingsRepository(self._db).get_table_count()
+
     def _validate_order(self, order: Order) -> None:
         """Enforce business rules before saving."""
         if not order.items:
@@ -988,8 +1089,9 @@ class OrderService:
         if order.order_type == OrderType.DINE_IN:
             if not order.table_no:
                 raise ValueError("يجب اختيار رقم الطاولة")
-            if not 1 <= order.table_no <= TABLE_COUNT:
-                raise ValueError(f"رقم الطاولة يجب أن يكون بين 1 و {TABLE_COUNT}")
+            table_limit = self._table_count()
+            if not 1 <= order.table_no <= table_limit:
+                raise ValueError(f"رقم الطاولة يجب أن يكون بين 1 و {table_limit}")
 
         if order.order_type == OrderType.DELIVERY:
             if not order.customer_phone:
