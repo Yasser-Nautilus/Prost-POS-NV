@@ -511,6 +511,11 @@ class OrderService:
         if tip_amount < 0:
             raise ValueError("الإكرامية لا يمكن أن تكون سالبة")
 
+        # Item 8: the online-payment fee depends on the method chosen now, so
+        # fix the method first and recompute the bill (fee goes into total).
+        order.payment_method = payment_method
+        self._compute_total(order)
+
         payment = self._payments.calculate(
             total=order.total + tip_amount,
             method=payment_method,
@@ -1112,13 +1117,7 @@ class OrderService:
         sum around lets binary rounding drift (e.g. 0.10 + 0.20) reject an
         exact cash payment later in PaymentCoordinator.calculate().
         """
-        order.total = round(
-            order.subtotal
-            + order.service_amount
-            - order.discount_amount
-            + order.delivery_fee,
-            2,
-        )
+        order.total = order.compute_total()
 
     def _verify_manager_pin(self, pin: str | None):
         """Hash PIN and verify against a manager/admin user.
