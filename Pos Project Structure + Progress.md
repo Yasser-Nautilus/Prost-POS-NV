@@ -411,3 +411,11 @@ The core POS functionality — order management, product/customer management, de
 - **Receipts and UX:** every customer receipt prints its date/time and a subtotal/discount breakdown, not only on a reprint, with tips on their own line (M7); always-visible nav labels and larger touch targets for destructive actions, deactivate visually distinct from delete (M9, L7); a double-tap on Pay no longer shows a false failure once the order already went through (L4, frontend-only).
 - **Schema migrations v16 to v18:** `auth_throttle` table, `orders.tip_amount` + `cash_ledger` `TIP_CASH` entry type, `audit_log` append-only triggers.
 - Full suite green (1,172 passed, 3 skipped), ruff clean, frontend `tsc -b` clean, CI green on PR #114.
+
+## Update 2026-11-29 (Batch 8)
+
+1. Timer offset: `OrderRepository._insert` and order status history write local-time stamps explicitly (old DBs had a UTC column default). Old rows are not migrated.
+2. Convert dialog: Enter after choosing the type converts. 3. Tracking row convert button spaced from the cancel x. 4. "تمت التسوية". 5. Cashier top bar fits at 1280px.
+6. Settings: admin "تحديث النظام" (see operations/PROGRESS.md).
+7. Google Sheet day-close sync (see operations/PROGRESS.md).
+8. Online-payment fee: `core/policies/online_fee.py`; `Order.compute_total()` adds +5 (total <= 500) or +10 when paid online; no schema change (derived). Shown in cart, payment dialog, receipt; Reports page shows counts of +5 and +10 orders. The "تقسيم الفاتورة / دفع مختلط" option was removed from the payment dialog (backend `complete_payment_split` left dormant so old orders stay readable).
