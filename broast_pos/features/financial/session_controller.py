@@ -273,6 +273,13 @@ class SessionController:
             "total_variance_pt": z.total_variance_pt,
             "total_variance_egp": round(z.total_variance_pt / 100, 2),
         })
+        # Batch 8 item 7: push the closed day to the Google Sheet. Never blocks
+        # or fails the close; the outcome is shown to the manager.
+        try:
+            from broast_pos.operations.sheet_sync import sync_day
+            result["sheet_sync"] = sync_day(self._day._sessions._db, day_id)
+        except Exception as exc:  # noqa: BLE001
+            result["sheet_sync"] = {"status": "error", "message": f"فشلت مزامنة الشيت: {exc}"}
         return result
 
     # ------------------------------------------------------------------
