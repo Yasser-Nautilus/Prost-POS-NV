@@ -161,8 +161,8 @@ class Order:
         """Sum of all item totals."""
         return round(sum(item.total_price for item in self.items), 2)
 
-    def compute_total(self) -> float:
-        """subtotal - discount + service + delivery_fee."""
+    def compute_base_total(self) -> float:
+        """subtotal - discount + service + delivery_fee (before any online fee)."""
         return round(
             self.subtotal
             - self.discount_amount
@@ -170,6 +170,22 @@ class Order:
             + self.delivery_fee,
             2,
         )
+
+    def compute_total(self) -> float:
+        """Base total plus the online-payment fee when paid online (item 8)."""
+        from broast_pos.core.policies.online_fee import online_fee_for
+
+        base = self.compute_base_total()
+        if self.payment_method == PaymentMethod.ONLINE:
+            return round(base + online_fee_for(base), 2)
+        return base
+
+    @property
+    def online_fee(self) -> float:
+        """The online-payment fee inside ``total`` (0 for any other method)."""
+        if self.payment_method != PaymentMethod.ONLINE:
+            return 0.0
+        return max(0.0, round(self.total - self.compute_base_total(), 2))
 
     @property
     def cash_due_on_delivery(self) -> float:
