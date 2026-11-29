@@ -94,11 +94,34 @@ class DeliveryService:
     # Driver lifecycle
     # ------------------------------------------------------------------
 
+    def is_driver_day_settled(self, driver_id: int) -> bool:
+        """Batch 7 (item 11): True once the driver's end-of-day settlement for
+        the CURRENT working day is done. A settled driver cannot be checked in
+        again or get new orders that day: his day total is already paid out, and
+        anything added afterwards would never be settled."""
+        db = self._delivery._db
+        shift = db.fetch_one(
+            "SELECT id, COALESCE(business_date, substr(opened_at,1,10)) AS bdate "
+            "FROM shifts WHERE is_active = 1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1"
+        )
+        if shift is None:
+            return False
+        row = db.fetch_one(
+            "SELECT 1 FROM driver_business_day_closures WHERE driver_id = ? AND day_id = ? "
+            "UNION ALL "
+            "SELECT 1 FROM driver_day_closures d JOIN cash_transactions c ON c.id = d.expense_id "
+            "WHERE d.driver_id = ? AND c.shift_id = ? LIMIT 1",
+            (driver_id, shift["id"], driver_id, shift["id"]),
+        )
+        return row is not None
+
     def check_in_driver(self, driver_id: int) -> DriverAttendance:
         """Mark a driver as available for today's shift.
 
         Creates an attendance record with check_in_at = now.
         """
+        if self.is_driver_day_settled(driver_id):
+            raise ValueError("تمت تسوية هذا السائق لنهاية اليوم، لا يمكن تسجيل حضوره مرة أخرى اليوم")
         return self._delivery.check_in(driver_id)
 
     def check_out_driver(self, driver_id: int) -> None:
@@ -168,6 +191,10 @@ class DeliveryService:
         """
         if not order_ids:
             raise ValueError("يجب اختيار طلب واحد على الأقل")
+
+        # ── Guard 0 (batch 7, item 11): end-of-day settlement already done ──
+        if self.is_driver_day_settled(driver_id):
+            raise ValueError("تمت تسوية هذا السائق لنهاية اليوم، لا يمكن إسناد طلبات جديدة له")
 
         # ── Guard 1: driver must be available ────────────────────────────
         status = self._delivery.get_driver_status(driver_id)
