@@ -62,3 +62,7 @@ htmlcov/
 # Sales CSV export output (M10)
 exports/
 qa_fixes_changes.tar.gz
+
+# Google service-account key + sheet ids (batch 8): never commit
+secrets/
+google-service-account*.json

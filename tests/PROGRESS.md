@@ -155,3 +155,7 @@ Based on file names, the test suite covers:
 - New `test_batch7_features.py` (table count, default delivery, unsent removal, order clock, convert type, category hide vs delete). Version asserts moved to 19; day-settlement e2e now expects the settled driver auto-checked-out.
 
 ---
+
+## Update 2026-11-29 (Batch 8)
+
+- New `tests/test_batch8_features.py` (16 cases): explicit local-time order stamps, online-fee rule (500 -> +5, above -> +10), cash no fee, report fee counts, SystemUpdater with a fake runner (dirty tree, backup first, pull failure), admin-only guards, sheet sync with a fake client (cells, missing tab/key, overflow). Full suite: 1201+ passed.

@@ -1039,6 +1039,7 @@ class OrderController:
             "subtotal": order.subtotal or 0,
             "discount_amount": order.discount_amount or 0,
             "total": order.total or 0,
+            "online_fee": order.online_fee or 0,
             "tip_amount": order.tip_amount or 0,
             "created_at": order.created_at,
             "payment_method": order.payment_method.value if order.payment_method else "",

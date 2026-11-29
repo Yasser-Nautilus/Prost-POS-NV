@@ -601,34 +601,6 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
     }
   };
 
-  const handlePaymentConfirmSplit = async (parts: { method: string; amount: number }[], cashReceived: number) => {
-    if (!pendingOrderId) return;
-    const keepOpen = pendingOrderType === "takeaway";
-    try {
-      const payRes = await bridge.call<{ print_failed?: boolean }>("complete_payment_split", {
-        order_id: pendingOrderId,
-        parts,
-        cash_received: cashReceived,
-        keep_open: keepOpen,
-      });
-      setIsPaymentOpen(false);
-      setPendingOrderId(null);
-      setPendingOrderType(null);
-      setIsAmending(false);
-      setSelectedTable(null);
-      await fetchCurrentOrder();
-      fetchParkedCount();
-      alert(keepOpen
-        ? "تم تسجيل الدفع — الطلب في قائمة الانتظار حتى الاستلام"
-        : "تم تأكيد الطلب وتسجيل الدفع بنجاح!");
-      if (payRes?.print_failed) {
-        alert("تعذّرت طباعة الفاتورة — يرجى إبلاغ المدير");
-      }
-    } catch (e: any) {
-      alert("فشل تسجيل الدفع: " + e.message);
-    }
-  };
-
   // Parked orders panel
   const handleOpenParkedPanel = async () => {
     try {
@@ -982,6 +954,12 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
                 <span className="font-bold font-mono">+{currentOrder.delivery_fee.toFixed(2)} ج.م</span>
               </div>
             )}
+            {currentOrder?.online_fee > 0 && (
+              <div className="flex justify-between items-center text-brand-red">
+                <span>رسوم الدفع أونلاين:</span>
+                <span className="font-bold font-mono">+{currentOrder.online_fee.toFixed(2)} ج.م</span>
+              </div>
+            )}
             <div className="h-px bg-brand-border/30" />
             <div className="flex justify-between items-center">
               <span className="text-sm font-bold text-white">الإجمالي الكلي:</span>
@@ -1168,7 +1146,6 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
 
       <PaymentDialog
         isOpen={isPaymentOpen}
-        onConfirmSplit={handlePaymentConfirmSplit}
         onClose={() => {
           setIsPaymentOpen(false);
           setPendingOrderId(null);

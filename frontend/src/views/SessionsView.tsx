@@ -686,6 +686,12 @@ const CloseDayDialog: React.FC<{
                 </div>
               </div>
 
+              {zReport.sheet_sync && zReport.sheet_sync.status !== "skipped" && (
+                <div className={`rounded-xl p-3 text-sm font-bold border ${zReport.sheet_sync.status === "ok" ? "border-brand-teal/40 text-brand-teal" : "border-red-500/40 text-red-400"}`}>
+                  {zReport.sheet_sync.message}
+                </div>
+              )}
+
               {/* Session breakdown */}
               <div className="space-y-2">
                 <span className="text-xs text-gray-400 font-bold">تفاصيل الورديات</span>

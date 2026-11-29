@@ -18,6 +18,12 @@ from broast_pos.core.models.order import (
 from broast_pos.data.repositories.base_repository import BaseRepository
 
 
+def _now_local() -> str:
+    """Local wall-clock time in the same format as SQLite's datetime('now','localtime')."""
+    from datetime import datetime
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
 class OrderRepository(BaseRepository[Order]):
     """CRUD and query operations for orders and their items."""
 
@@ -454,7 +460,8 @@ class OrderRepository(BaseRepository[Order]):
                    subtotal, discount_amount, discount_type, service_amount, tip_amount, total,
                    payment_method, amount_paid, change_given, is_paid, paid_at,
                    created_by_id, created_by_name, cashier_slot,
-                   cancelled_by_id, cancelled_by_name, cancel_reason, cancelled_at
+                   cancelled_by_id, cancelled_by_name, cancel_reason, cancelled_at,
+                   created_at, updated_at
                ) VALUES (
                    ?, ?, ?, ?, ?,
                    ?, ?, ?,
@@ -463,7 +470,8 @@ class OrderRepository(BaseRepository[Order]):
                    ?, ?, ?, ?, ?, ?,
                    ?, ?, ?, ?, ?,
                    ?, ?, ?,
-                   ?, ?, ?, ?
+                   ?, ?, ?, ?,
+                   ?, ?
                )""",
             (
                 order.invoice_no, order.shift_id,
@@ -479,6 +487,9 @@ class OrderRepository(BaseRepository[Order]):
                 order.created_by_id, order.created_by_name, order.cashier_slot,
                 order.cancelled_by_id, order.cancelled_by_name,
                 order.cancel_reason, order.cancelled_at,
+                # Stamp local time here, never rely on the column DEFAULT: a
+                # database created before 2026-11-06 still defaults to UTC.
+                _now_local(), _now_local(),
             ),
         )
         order.id = self._last_insert_id()

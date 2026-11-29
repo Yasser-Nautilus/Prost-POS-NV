@@ -110,6 +110,7 @@ export interface ZReport extends XReport {
   day_closed_at: string;
   total_variance_pt: number;
   total_variance_egp: number;
+  sheet_sync?: { status: 'ok' | 'skipped' | 'error'; message: string };
 }
 
 // ─────────────────────────────────────────────────────────────────────────

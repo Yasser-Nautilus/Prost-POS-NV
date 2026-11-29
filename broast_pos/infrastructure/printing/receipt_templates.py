@@ -124,6 +124,9 @@ def _print_totals_breakdown(printer: EscPosPrinter, order: dict[str, Any]) -> bo
     discount = order.get("discount_amount", 0)
     if discount:
         ok &= printer.print_text(f"Discount:            -{_fmt_money(discount)}")
+    online_fee = order.get("online_fee", 0)
+    if online_fee:
+        ok &= printer.print_text(f"Online Fee:           {_fmt_money(online_fee)}")
     return ok
 
 

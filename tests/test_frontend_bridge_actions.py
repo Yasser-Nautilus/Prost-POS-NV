@@ -42,7 +42,7 @@ def frontend_actions() -> set[str]:
 def test_scanner_finds_known_actions():
     actions = frontend_actions()
     assert len(actions) > 60
-    assert {"get_driver_stats", "complete_payment_split", "session.open",
+    assert {"get_driver_stats", "complete_payment", "session.open",
             "check_in_driver", "check_out_driver"} <= actions
 
 

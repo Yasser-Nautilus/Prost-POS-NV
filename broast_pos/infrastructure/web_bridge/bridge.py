@@ -92,6 +92,7 @@ class POSBridge(QObject):
         self._financial_ctrl = None
         self._reports_ctrl = None
         self._session_ctrl = None
+        self._updater = None
 
     def _setup_controllers(self, user: User):
         self._current_user = user
@@ -289,6 +290,7 @@ class POSBridge(QObject):
             "service_amount": o.service_amount,
             "tip_amount": o.tip_amount,
             "total": o.total,
+            "online_fee": o.online_fee,
             "payment_method": o.payment_method.value if o.payment_method else None,
             "amount_paid": o.amount_paid,
             "change_given": o.change_given,
@@ -1060,6 +1062,31 @@ class POSBridge(QObject):
                 except (OSError, ValueError, RuntimeError, sqlite3.Error) as e:
                     return json.dumps({"success": False, "error": f"فشل الاستعادة: {e}"})
                 return json.dumps({"success": True, "data": {"path": str(result)}})
+
+            elif action in ("start_system_update", "get_system_update_status"):
+                # Batch 8 (item 6): admin-only one-click update (git pull +
+                # frontend build). Runs in a background thread; the UI polls.
+                if not self._current_user or self._current_user.role.value != "admin":
+                    return json.dumps({"success": False, "error": "يتطلب صلاحيات مدير النظام"})
+                if self._updater is None:
+                    from pathlib import Path
+
+                    from broast_pos.config import get_backup_mirror_dir
+                    from broast_pos.operations.self_update import SystemUpdater
+
+                    self._updater = SystemUpdater(
+                        Path(__file__).resolve().parents[3],
+                        self._financial._financial._db.path,
+                        mirror_dir=get_backup_mirror_dir(),
+                    )
+                if action == "start_system_update":
+                    try:
+                        status = self._updater.start()
+                    except ValueError as e:
+                        return json.dumps({"success": False, "error": str(e)})
+                    self._audit_event("system_update_started", "system", None)
+                    return json.dumps({"success": True, "data": status})
+                return json.dumps({"success": True, "data": self._updater.status()})
 
             elif action == "get_app_settings":
                 # Batch 7 (item 4): any logged-in user reads the settings the
