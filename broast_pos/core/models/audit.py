@@ -23,6 +23,7 @@ class AuditEventType:
     ORDER_CREATED = "order_created"
     ORDER_AMENDED = "order_amended"
     ORDER_CANCELLED = "order_cancelled"
+    ORDER_TYPE_CONVERTED = "order_type_converted"
 
     # Item events (part of order)
     DISCOUNT_APPLIED = "discount_applied"
