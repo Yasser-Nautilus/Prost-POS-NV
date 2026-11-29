@@ -73,6 +73,7 @@ export const SettlementHistory: React.FC<Props> = ({ drivers }) => {
             <thead>
               <tr className="text-gray-400 border-b border-brand-border/40">
                 <th className="pb-2">السائق</th>
+                <th className="pb-2">النوع</th>
                 <th className="pb-2">الرحلات</th>
                 <th className="pb-2">الطلبات</th>
                 <th className="pb-2">نقدي</th>
@@ -83,8 +84,20 @@ export const SettlementHistory: React.FC<Props> = ({ drivers }) => {
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id} className="border-b border-brand-border/20 text-gray-200">
+                <tr
+                  key={r.id}
+                  className={`border-b border-brand-border/20 text-gray-200 ${r.settlement_kind === "day" ? "bg-brand-red/10" : ""}`}
+                >
                   <td className="py-2 font-bold text-white">{r.driver_name}</td>
+                  <td className="py-2 whitespace-nowrap">
+                    {r.settlement_kind === "day" ? (
+                      <span className="rounded-md bg-brand-red/20 px-2 py-0.5 font-bold text-brand-red">
+                        تسوية آخر اليوم (إجمالي اليوم)
+                      </span>
+                    ) : (
+                      "تسوية رحلة"
+                    )}
+                  </td>
                   <td className="py-2 font-mono">{r.trip_count}</td>
                   <td className="py-2 font-mono">{r.order_count}</td>
                   <td className="py-2 font-mono">{egp(r.cash_collected)}</td>
