@@ -601,6 +601,39 @@ class DriverSettlementService:
             actor_id=actor_id,
         )
 
+    def record_trip_settlement(self, trip, settled_by_id: int, settled_by_name: str) -> None:
+        """History row for a trip settled from the delivery window (batch 9, item 10).
+
+        ``DeliveryService.settle_trip`` only stamped the trip itself, so the
+        trip never showed in "سجل التسويات السابقة". Call this AFTER the trip is
+        marked settled (its saved handover amount is then used) and inside the
+        same transaction. Day-end settlement rows are unaffected.
+        """
+        fresh = self._delivery.get_trip_by_id(trip.id) or trip
+        target_date = self._scope(payment=self._expense_recorder is not None)[0] \
+            if self._expense_recorder is not None else date.today().isoformat()
+        summary = self._calculate_summary(
+            driver_id=fresh.driver_id,
+            driver_name=fresh.driver_name,
+            settlement_date=target_date,
+            eligible_trips=[fresh],
+        )
+        self._settlements.create_settlement(DriverSettlement(
+            driver_id=fresh.driver_id,
+            driver_name=fresh.driver_name,
+            settlement_date=target_date,
+            trip_count=summary["trip_count"],
+            order_count=summary["order_count"],
+            total_order_value=summary["total_order_value"],
+            cash_collected=summary["cash_collected"],
+            online_paid=summary["online_paid"],
+            total_delivery_fees=summary["total_delivery_fees"],
+            settled_by_id=settled_by_id or 0,
+            settled_by_name=settled_by_name or "",
+            notes=f"رحلة #{fresh.id}",
+            settlement_kind="trip",
+        ))
+
     # ------------------------------------------------------------------
     # Delivery fee expense (booked on the end-of-day driver settlement)
     # ------------------------------------------------------------------
