@@ -468,3 +468,9 @@ AuditService
 - Full suite: 1,172 passed, 3 skipped. Ruff (`F,E9,I`) clean. Frontend `tsc -b && vite build` clean. Source: [[qa-audit-2026-11-26]] project memory, findings L1/L4/L5/L6/L8.
 
 ---
+
+## Update 2026-11-29 (Batch 7)
+
+- `OrderService`: table count read from `app_settings` (`_table_count`); new `convert_order_type` (any type to any type, delivery fee from the zone row, refused for paid/closed/dispatched/on-trip orders, audit `order_type_converted`). `ProductService.remove_category` (refuses categories with products). `DeliveryService.is_driver_day_settled`: check-in and create_trip refused after the day settlement. `DriverSettlementService` sets `settlement_kind` (day/trip).
+
+---
