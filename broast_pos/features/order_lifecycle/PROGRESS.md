@@ -195,3 +195,9 @@ All types:
 
 - `order_controller.py::complete_payment`: new `tip_amount` param, threaded to `OrderService.complete_order`; the ad-hoc `change_given` recompute after payment now subtracts `tip_amount` too (was silently wrong for a tipped order otherwise). `_order_to_dict` gains a `tip_amount` key for the receipt's tip line.
 - Full detail (ledger/model/migration) in [`broast_pos/core/services/PROGRESS.md`](../../core/services/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, finding M8.
+
+## Update 2026-11-29 (Batch 7)
+
+- `remove_item` asks for a manager PIN only when the order is saved and the item has an id. Convert-order-type lives in OrderService (see core/services).
+
+---
