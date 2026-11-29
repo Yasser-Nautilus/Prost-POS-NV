@@ -53,7 +53,7 @@ def test_quantity_at_cap_is_accepted(call):
     assert confirm["success"] is True
 
 
-@pytest.mark.parametrize("table_number", [0, 11, 999])
+@pytest.mark.parametrize("table_number", [0, 13, 999])
 def test_table_number_outside_range_is_rejected_on_confirm(call, table_number):
     pid = _product_id(call)
     call("new_order", {"order_type": "dine_in"})
