@@ -102,7 +102,7 @@ class TestH05HandoverInheritsOutgoingStation:
         # Client tries to supply (or omit) a different station — must be ignored.
         resp = json.loads(bridge.dispatch("session.handover", json.dumps({
             "from_session_id": from_session_id,
-            "to_user_id": 1,
+            "to_user_id": 2,
             "station": "ALL",  # manipulated/incorrect client value
             "counted_cash_egp": 100.0,
         })))
