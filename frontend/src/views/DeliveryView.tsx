@@ -175,6 +175,7 @@ const TripSettlementDialog: React.FC<{
             إلغاء
           </button>
           <button
+            data-enter-primary
             onClick={() => onConfirm(tripId)}
             disabled={!details}
             className="flex-1 py-3 bg-green-900/40 text-green-300 border border-green-900/50 font-bold rounded-xl hover:bg-green-900/60 transition-all disabled:opacity-40 flex items-center justify-center gap-2"
@@ -514,12 +515,13 @@ export const DeliveryView: React.FC<DeliveryViewProps> = () => {
                       <div>
                         <span className="text-white font-bold text-sm block">{drv.display_name}</span>
                         <span className={`text-[10px] font-bold ${isOut ? "text-yellow-400" : isCheckedIn ? "text-green-400" : "text-gray-500"}`}>
-                          {isOut ? "🚗 في رحلة" : isCheckedIn ? "✓ حاضر ومتاح" : "✕ خارج الخدمة"}
+                          {isOut ? "🚗 في رحلة" : drv.day_settled && !isCheckedIn ? "✔ تمت التسوية — انتهى يومه" : isCheckedIn ? "✓ حاضر ومتاح" : "✕ خارج الخدمة"}
                         </span>
                       </div>
                       <button
                         onClick={() => handleToggleDriver(drv.id, isCheckedIn)}
-                        disabled={isOut}
+                        disabled={isOut || (!!drv.day_settled && !isCheckedIn)}
+                        title={drv.day_settled && !isCheckedIn ? "تمت تسوية السائق لنهاية اليوم" : undefined}
                         className={`w-full py-1.5 px-3 rounded-lg font-bold text-xs transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1 ${
                           isCheckedIn
                             ? "bg-red-950/40 text-red-400 border border-red-900/30 hover:bg-red-950/70"
