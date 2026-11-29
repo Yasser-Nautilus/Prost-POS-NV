@@ -236,13 +236,13 @@ function App() {
                     onClick={() => setActiveTab(n.id)}
                     title={n.label}
                     aria-label={n.label}
-                    className={`group relative flex items-center shrink-0 min-h-12 min-w-12 justify-center py-3 ${iconOnlyNav ? "px-3" : activeTab === n.id ? "px-4" : "px-3.5 xl:px-4"} rounded-xl text-base font-bold whitespace-nowrap transition-all ${
+                    className={`group relative flex items-center shrink-0 min-h-12 min-w-12 justify-center py-3 ${iconOnlyNav ? "px-3 text-base" : activeTab === n.id ? "px-3 text-sm 2xl:px-4 2xl:text-base" : "px-2.5 text-sm 2xl:px-4 2xl:text-base"} rounded-xl font-bold whitespace-nowrap transition-all ${
                       activeTab === n.id
                         ? "bg-brand-red/10 text-brand-red border border-brand-red/30"
                         : "text-gray-400 hover:text-white hover:bg-brand-card/40 border border-transparent"
                     }`}
                   >
-                    <Icon size={24} className="shrink-0" />
+                    <Icon size={iconOnlyNav ? 24 : 20} className="shrink-0" />
                     {/* M9/L7: label is always visible — a hover-only label never
                         shows on a touchscreen, leaving the tab unlabeled. */}
                     {iconOnlyNav ? (
@@ -250,7 +250,7 @@ function App() {
                         {n.label}
                       </span>
                     ) : (
-                      <span className="ms-2">{n.label}</span>
+                      <span className="ms-1.5 2xl:ms-2">{n.label}</span>
                     )}
                   </button>
                 );
