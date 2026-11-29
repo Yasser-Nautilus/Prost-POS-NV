@@ -218,6 +218,22 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser: _currentU
             {!dailySales?.payment_breakdown?.payments?.length && (
               <p className="text-xs text-gray-500">لا توجد مدفوعات اليوم</p>
             )}
+            {(dailySales?.payment_breakdown?.online_fees?.count_5 > 0 || dailySales?.payment_breakdown?.online_fees?.count_10 > 0) && (
+              <div className="text-sm py-1.5 space-y-1" aria-label="رسوم الدفع أونلاين">
+                <div className="flex justify-between gap-3 text-gray-300">
+                  <span>أوردرات أونلاين برسوم +5</span>
+                  <span className="font-bold text-white font-mono">{dailySales.payment_breakdown.online_fees.count_5}</span>
+                </div>
+                <div className="flex justify-between gap-3 text-gray-300">
+                  <span>أوردرات أونلاين برسوم +10</span>
+                  <span className="font-bold text-white font-mono">{dailySales.payment_breakdown.online_fees.count_10}</span>
+                </div>
+                <div className="flex justify-between gap-3 text-gray-400 text-xs">
+                  <span>إجمالي رسوم الأونلاين (داخل مبلغ الأونلاين)</span>
+                  <span className="font-mono">{Number(dailySales.payment_breakdown.online_fees.total).toFixed(2)} ج.م</span>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
