@@ -63,7 +63,7 @@ export function ConvertOrderDialog({ order, onClose, onDone }: { order: any; onC
             <button
               type="button"
               key={t.id}
-              onClick={() => setNewType(t.id)}
+              onClick={(e) => { setNewType(t.id); e.currentTarget.blur(); }}
               className={`min-h-11 px-4 rounded-xl font-bold border ${newType === t.id ? "bg-brand-red text-white border-brand-red" : "text-gray-300 border-brand-border"}`}
             >
               {t.label}
@@ -109,7 +109,7 @@ export function ConvertButton({ order }: { order: any }) {
   return (
     <button
       onClick={() => window.dispatchEvent(new CustomEvent("convert-order", { detail: order }))}
-      className="py-1 px-2 bg-brand-card/60 text-gray-200 border border-brand-border/40 hover:bg-brand-card rounded-lg text-[10px] font-bold transition-all"
+      className="mx-1.5 py-1 px-2 bg-brand-card/60 text-gray-200 border border-brand-border/40 hover:bg-brand-card rounded-lg text-[10px] font-bold transition-all"
       title="تحويل نوع الطلب"
     >
       تحويل
