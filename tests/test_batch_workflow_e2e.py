@@ -75,7 +75,8 @@ def test_day_settlement_books_fee_expense_once_and_close_checks_out_drivers(qapp
 
     # Item 8: closing the shift checks out every driver still on duty
     open_before = db.fetch_one("SELECT COUNT(*) c FROM driver_attendance WHERE check_out_at IS NULL")["c"]
-    assert open_before == 2
+    # Batch 7 (item 11): the settled driver was auto-checked-out, one remains
+    assert open_before == 1
     r = c.call("session.close", {"session_id": c.session_id, "counted_cash_egp": 500.0,
                                  "manager_pin": "1234", "variance_reason": "test"})
     assert r["success"], r
