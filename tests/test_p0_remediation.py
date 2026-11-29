@@ -36,7 +36,7 @@ from broast_pos.data.repositories.financial_repository import FinancialRepositor
 from broast_pos.data.repositories.user_repository import UserRepository
 from broast_pos.features.financial.financial_controller import FinancialController
 
-# ── Fixtures ─────────────────────────────────────────────────────────────────
+# ── Fixtures ───────────────────────────────────────────────────────────────────────────────────
 
 @pytest.fixture()
 def db():
@@ -171,7 +171,13 @@ class TestDeliveryServiceSetOrderService:
 
     def test_set_order_service(self):
         """set_order_service properly injects the dependency."""
-        svc = DeliveryService()
+        from unittest.mock import MagicMock
+        svc = DeliveryService(
+            delivery_repo=MagicMock(),
+            order_repo=MagicMock(),
+            user_repo=MagicMock(),
+            audit_repo=MagicMock(),
+        )
         assert svc._order_svc is None
 
         sentinel = object()
