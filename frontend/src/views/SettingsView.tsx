@@ -4,11 +4,49 @@
  * table number against this value and the table picker reads it too, so the
  * UI and the backend can never disagree again.
  */
-import { useEffect, useState } from "react";
-import { Settings, Save, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Settings, Save, Loader2, RefreshCw } from "lucide-react";
 import { bridge } from "../bridge";
 
+interface UpdateStep { name: string; status: string; detail?: string }
+interface UpdateStatus { state: string; steps: UpdateStep[]; needs_restart: boolean; error: string | null }
+
 export function SettingsView() {
+  // Batch 8 (item 6): one-click system update (git pull + frontend build).
+  const [update, setUpdate] = useState<UpdateStatus | null>(null);
+  const [confirmUpdate, setConfirmUpdate] = useState(false);
+  const [updateErr, setUpdateErr] = useState("");
+  const pollRef = useRef<number | null>(null);
+
+  const stopPoll = () => { if (pollRef.current !== null) { window.clearInterval(pollRef.current); pollRef.current = null; } };
+  useEffect(() => stopPoll, []);
+
+  const pollUpdate = () => {
+    stopPoll();
+    pollRef.current = window.setInterval(async () => {
+      try {
+        const st = await bridge.call<UpdateStatus>("get_system_update_status");
+        setUpdate(st);
+        if (st.state !== "running") stopPoll();
+      } catch (e: any) {
+        setUpdateErr(e?.message || "تعذر قراءة حالة التحديث");
+        stopPoll();
+      }
+    }, 1500);
+  };
+
+  const startUpdate = async () => {
+    setConfirmUpdate(false);
+    setUpdateErr("");
+    try {
+      const st = await bridge.call<UpdateStatus>("start_system_update");
+      setUpdate(st);
+      pollUpdate();
+    } catch (e: any) {
+      setUpdateErr(e?.message || "تعذر بدء التحديث");
+    }
+  };
+
   const [tableCount, setTableCount] = useState<number>(12);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -72,6 +110,44 @@ export function SettingsView() {
           {msg && <p className={msg.ok ? "text-green-400" : "text-red-400"}>{msg.text}</p>}
         </form>
       )}
+
+      <div className="mt-6 bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3">
+        <h2 className="font-bold text-lg flex items-center gap-2"><RefreshCw size={20} /> تحديث النظام</h2>
+        <p className="text-sm text-gray-400">
+          بياخد نسخة احتياطية من الداتا بيز، يسحب آخر تحديث، ويبني الواجهة. بعدها لازم تقفل البرنامج وتفتحه من جديد.
+        </p>
+        {!confirmUpdate ? (
+          <button
+            type="button"
+            disabled={update?.state === "running"}
+            onClick={() => setConfirmUpdate(true)}
+            className="min-h-12 px-5 rounded-xl bg-brand-red text-white font-bold flex items-center gap-2 disabled:opacity-50"
+          >
+            {update?.state === "running" ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />} تحديث النظام
+          </button>
+        ) : (
+          <div className="flex items-center gap-2" role="alertdialog" aria-label="تأكيد التحديث">
+            <span className="font-bold">متأكد إنك عايز تحدّث دلوقتي؟ اتأكد إن مفيش أوردرات شغالة.</span>
+            <button type="button" data-enter-primary onClick={() => void startUpdate()} className="min-h-12 px-5 rounded-xl bg-brand-red text-white font-bold">تأكيد</button>
+            <button type="button" onClick={() => setConfirmUpdate(false)} className="min-h-12 px-5 rounded-xl border border-brand-border font-bold">إلغاء</button>
+          </div>
+        )}
+        {updateErr && <p className="text-red-400" role="alert">{updateErr}</p>}
+        {update && update.steps.length > 0 && (
+          <ul className="space-y-1 text-sm" aria-label="خطوات التحديث">
+            {update.steps.map((st) => (
+              <li key={st.name} className={st.status === "error" ? "text-red-400" : st.status === "ok" ? "text-green-400" : "text-gray-300"}>
+                {st.status === "ok" ? "✓" : st.status === "error" ? "✗" : "…"} {st.name}
+                {st.detail && <pre className="whitespace-pre-wrap text-xs text-gray-400 mt-1" dir="ltr">{st.detail}</pre>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {update?.state === "error" && <p className="text-red-400 font-bold" role="alert">فشل التحديث: {update.error}</p>}
+        {update?.needs_restart && (
+          <p className="text-green-400 font-bold" role="status">تم التحديث. اقفل البرنامج وافتحه من جديد عشان التحديث يشتغل.</p>
+        )}
+      </div>
     </div>
   );
 }
