@@ -135,7 +135,16 @@ class ReportService:
         orders = self._orders.get_completed_for_date(d)
 
         method_map: dict[str, dict[str, Any]] = {}
+        fee_count = {5: 0, 10: 0}
+        fee_total = 0.0
         for order in orders:
+            # Item 8: orders paid online carry a +5 / +10 fee inside their total.
+            if order.is_paid and order.payment_method is not None \
+                    and order.payment_method.value == "online":
+                fee = order.online_fee
+                if fee > 0:
+                    fee_count[5 if fee <= 5.0 else 10] += 1
+                    fee_total += fee
             # Open dine-in tables (confirmed but not yet paid) have no
             # payment_method yet. Decide how such orders are treated here.
             bucket = self._payment_bucket(order)
@@ -162,6 +171,11 @@ class ReportService:
             "payments": payments,
             "total": round(sum(p["revenue"] for p in payments if p["method"] != "unpaid"), 2),
             "unpaid_total": round(sum(p["revenue"] for p in payments if p["method"] == "unpaid"), 2),
+            "online_fees": {
+                "count_5": fee_count[5],
+                "count_10": fee_count[10],
+                "total": round(fee_total, 2),
+            },
             "basis": "order_created",
         }
 
