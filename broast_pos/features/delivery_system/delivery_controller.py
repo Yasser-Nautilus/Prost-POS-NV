@@ -100,6 +100,7 @@ class DeliveryController:
                     "cashier_slot": d.cashier_slot,
                     "is_active": d.is_active,
                     "is_checked_in": d.id in checked_in_ids,
+                    "day_settled": self._delivery_svc.is_driver_day_settled(d.id),
                     "status": self._get_driver_status(d.id),
                 }
                 for d in all_drivers
@@ -490,6 +491,14 @@ class DeliveryController:
                 trip_id=trip_id,
                 expected_day_id=expected_day_id,
             )
+            # Batch 7 (item 11): the end-of-day settlement closes the driver's
+            # day. He is checked out automatically (leaves the assign-driver
+            # list) so no new order can be sent to him by mistake.
+            if trip_id is None:
+                try:
+                    self._delivery_svc.check_out_driver(driver_id)
+                except Exception as exc:  # settlement is already saved; never undo it
+                    logger.warning("Auto check-out after day settlement failed for driver %s: %s", driver_id, exc)
             self._notify_drivers()
             return True, settlement
         except Exception as exc:
@@ -605,6 +614,7 @@ class DeliveryController:
                     "total_delivery_fees": s.total_delivery_fees,
                     "settled_by_name": s.settled_by_name,
                     "notes": s.notes,
+                    "settlement_kind": getattr(s, "settlement_kind", "trip"),
                     "settled_at": s.settled_at,
                 }
                 for s in settlements
