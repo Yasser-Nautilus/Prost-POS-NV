@@ -488,7 +488,7 @@ export function DriverSettlementView({ currentUser: _currentUser, onDaySettled }
                       {isSettled ? (
                         <div className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-700/50 rounded-xl">
                           <Lock size={12} className="text-gray-400" />
-                          <span className="text-xs text-gray-400 font-medium">تم التسوية</span>
+                          <span className="text-xs text-gray-400 font-medium">تمت التسوية</span>
                         </div>
                       ) : (
                         <button
