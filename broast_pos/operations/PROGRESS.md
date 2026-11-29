@@ -27,3 +27,8 @@ overwritten in place); restore always targets a new file.
 - Source: [[qa-audit-2026-11-26]] project memory — fix-order item M4 + M10. Pushed, PR #114 (`dev` ← `fix/expense-own-drawer`).
 
 ---
+
+## Update 2026-11-29 (Batch 8: system update + Google Sheet day-close sync)
+
+- `self_update.py` (`SystemUpdater`): admin "تحديث النظام" button. Refuses on uncommitted tracked changes, backs up the DB (`run_backup(reason="preupdate")`) BEFORE `git pull --ff-only`, then `npm install` + `npm run build`; background thread with pollable status; any failure stops and is shown. Does not auto-restart: tells the admin to restart. Bridge actions `start_system_update` / `get_system_update_status` (admin only).
+- `sheet_sync.py`: at day close writes A7:A17/E7:E17 (driver names + settlement amounts), H7:H17 (cashier expenses, delivery-fee payouts excluded), E21 (total of PAID non-cancelled orders, all shifts, matches the drawer), I33 (online total incl. fee) into tab `day N` (N = day the work day started). Never touches other cells. Never blocks closing (result returned as `sheet_sync`). Key + `sheets.json` live in gitignored `secrets/` (or `PROST_SHEETS_DIR`, `GOOGLE_APPLICATION_CREDENTIALS`, `PROST_SHEET_ID`). Needs `google-auth` + `requests` (lazy import; sync is skipped without the key file).
