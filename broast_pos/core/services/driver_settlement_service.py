@@ -317,6 +317,7 @@ class DriverSettlementService:
             settled_by_id=settled_by_id,
             settled_by_name=settled_by_name,
             notes=notes,
+            settlement_kind="trip" if trip_id is not None else "day",
         )
 
         # ── Steps 5-9: Atomic transaction (B-06/B-07: use db.transaction()) ──
