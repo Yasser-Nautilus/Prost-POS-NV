@@ -7,6 +7,7 @@ INSERT-only: history records are never updated or deleted.
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime
 
 from broast_pos.core.models.order_status_history import OrderStatusHistory
 from broast_pos.data.repositories.base_repository import BaseRepository
@@ -57,10 +58,12 @@ class OrderStatusHistoryRepository(BaseRepository[OrderStatusHistory]):
         self._db.execute(
             """INSERT INTO order_status_history
                    (order_id, old_status, new_status,
-                    changed_by_id, changed_by_name, reason)
-               VALUES (?, ?, ?, ?, ?, ?)""",
+                    changed_by_id, changed_by_name, reason, changed_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
             (order_id, old_status, new_status,
-             changed_by_id, changed_by_name, reason),
+             changed_by_id, changed_by_name, reason,
+             # Local time, independent of the column DEFAULT (old databases use UTC).
+             datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
         )
         record_id = self._last_insert_id()
         self._db.commit()
