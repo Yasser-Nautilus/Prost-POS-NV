@@ -231,3 +231,19 @@ The bridge exposes actions for all implemented features:
 - `tsc -b && vite build` clean. Source: [[qa-audit-2026-11-26]] project memory, finding L4.
 
 ---
+
+## Update 2026-11-29 (Batch 7)
+
+- Items 1/12/15 (POSView): cart no longer overlaps product cards at half width (flex row, fixed-width cart, min-w-0 products). Removing an UNSENT item needs no manager approval (only saved items with an id do). Default order type is Delivery (first slot), Sala takes its old slot; resets to Delivery on app open, entering POS and after confirming.
+- Items 2/9 (TrackingView): elapsed timer is from creation to dispatch (frozen once out_for_delivery); delivery rows turn red after 45 min if not dispatched. Uses backend `elapsed_seconds`, so browser time zone no longer shifts it.
+- Item 4: new admin-only `SettingsView` (table count); table picker reads `get_app_settings`.
+- Item 6: shared `ConfirmDialog` used app-wide; global Enter presses the primary button of the topmost popup (`data-enter-primary`); Esc and mouse cancel.
+- Item 7 (App): admin and manager get an icon-only top bar with hover labels, no scrollbar; cashier keeps visible labels.
+- Item 5: `SettlementHistory` has a type column; end-of-day rows read 'تسوية آخر اليوم (إجمالي اليوم)'.
+- Item 8: `ConvertOrderDialog` + 'تحويل' button on each live order row.
+- Item 10: handover recipient list excludes the drawer owner.
+- Item 11: DeliveryView shows day-settled drivers as finished and disables check-in.
+- Item 13: category list has always-visible edit / hide-show / delete buttons (`remove_category` is new).
+- Item 14: ShiftDialog first card is now 'إجمالي الأوردرات المعلقة (كل الأنواع)' (dine-in + kitchen + delivery).
+
+---

@@ -205,3 +205,9 @@ Seeds the database with a default admin user on first run.
 - `schema.sql`: two new triggers, `audit_log_no_update`/`audit_log_no_delete` (`BEFORE UPDATE`/`BEFORE DELETE ON audit_log` → `RAISE(ABORT, 'audit_log is append-only')`), the same protection `cash_ledger` already had. `migrations.py`: `LATEST_VERSION` 17 → 18, migration 17 is just `_apply_schema` again (additive-only, `CREATE TRIGGER IF NOT EXISTS`, no table rebuild needed). Full detail in [`broast_pos/core/services/PROGRESS.md`](../core/services/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, finding L8.
 
 ---
+
+## Update 2026-11-29 (Batch 7)
+
+- Schema v19: new `app_settings` table; `driver_settlements.settlement_kind` (backfilled 'day' from closure tables). Migration runs automatically at startup.
+
+---

@@ -1,7 +1,7 @@
  import { useState, useEffect } from "react";
 import { 
   ShoppingBag, Truck, BarChart3, LogOut, User, Calendar, 
-  Loader2, Eye, Package, Users, Wallet, Shield, Clock, ChevronDown
+  Loader2, Eye, Package, Users, Wallet, Shield, Clock, ChevronDown, Settings
 } from "lucide-react";
 import { LoginView } from "./views/LoginView";
 import { POSView } from "./views/POSView";
@@ -12,45 +12,15 @@ import { ProductsView } from "./views/ProductsView";
 import { UsersView } from "./views/UsersView";
 import { DriverSettlementView } from "./views/DriverSettlementView";
 import { AuditLogView } from "./views/AuditLogView";
+import { SettingsView } from "./views/SettingsView";
 import { SessionsView } from "./views/SessionsView";
 import { ThemeToggle } from "./components/ThemeToggle";
+import { ConfirmDialog } from "./components/ConfirmDialog";
 import { ShiftDialog } from "./components/ShiftDialog";
 import { bridge } from "./bridge";
 import prostshP from "./assets/prostsh-p.png";
 
-type Tab = "pos" | "delivery" | "tracking" | "reports" | "products" | "users" | "settlement" | "sessions" | "audit";
-
-// ── Confirm Dialog (replaces window.confirm) ────────────────────────────────
-
-const ConfirmDialog: React.FC<{
-  isOpen: boolean;
-  message: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-}> = ({ isOpen, message, onConfirm, onCancel }) => {
-  if (!isOpen) return null;
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm" onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
-      <div className="bg-brand-surface border border-brand-border/60 rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-5" dir="rtl">
-        <p className="text-white font-bold text-sm text-center">{message}</p>
-        <div className="flex gap-3">
-          <button
-            onClick={onConfirm}
-            className="flex-1 py-2.5 bg-gradient-to-l from-red-600 to-red-700 text-white font-bold rounded-xl hover:brightness-110 active:scale-[0.98] transition-all"
-          >
-            تأكيد
-          </button>
-          <button
-            onClick={onCancel}
-            className="flex-1 py-2.5 bg-brand-card border border-brand-border/40 text-gray-300 font-bold rounded-xl hover:bg-brand-border/20 transition-all"
-          >
-            إلغاء
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
+type Tab = "pos" | "delivery" | "tracking" | "reports" | "products" | "users" | "settlement" | "sessions" | "audit" | "settings";
 
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -81,6 +51,32 @@ function App() {
       setConfirmDialog({ isOpen: true, message, resolve });
     });
   };
+
+  // Batch 7 (item 6): Enter confirms the open popup. Each popup marks its main
+  // button with data-enter-primary; the topmost overlay's marked button gets
+  // clicked. Inputs/buttons that already handle Enter themselves
+  // (preventDefault, forms, focused buttons, textareas) are left alone.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || e.repeat || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      const tag = t?.tagName;
+      if (tag === "TEXTAREA" || tag === "SELECT" || t?.isContentEditable) return;
+      if (t?.closest?.("form")) return;
+      const overlays = Array.from(document.querySelectorAll<HTMLElement>(".fixed.inset-0"))
+        .filter((o) => o.offsetParent !== null || getComputedStyle(o).position === "fixed");
+      const top = overlays[overlays.length - 1];
+      if (!top) return;
+      const btn = top.querySelector<HTMLButtonElement>("button[data-enter-primary]");
+      if (!btn || btn.disabled) return;
+      // A focused button inside the popup does its own Enter-click natively.
+      if (tag === "BUTTON" && top.contains(t)) return;
+      e.preventDefault();
+      btn.click();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const checkAuth = async () => {
     try {
@@ -198,7 +194,13 @@ function App() {
     { id: "products",  label: "إدارة المنتجات",      icon: Package,     visible: isManagerOrAbove },
     { id: "audit",     label: "سجل التدقيق",         icon: Shield,      visible: isManagerOrAbove },
     { id: "users",     label: "إدارة المستخدمين",    icon: Users,       visible: isAdmin },
+    { id: "settings",  label: "الإعدادات",           icon: Settings,    visible: isAdmin },
   ];
+
+  // Batch 7 (item 7): admin / restaurant manager get an icon-only bar with the
+  // label on hover (no scrollbar). The cashier has only four tabs, so their
+  // labels stay visible (a hover label never shows on a touchscreen).
+  const iconOnlyNav = isManagerOrAbove;
 
   // Derive brand display — first word as icon, rest as highlight
   const brandParts = brandName ? brandName.split(" ") : [];
@@ -223,7 +225,7 @@ function App() {
           </div>
 
           {/* Navigation links */}
-          <nav className="hidden md:flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+          <nav className="hidden md:flex min-w-0 flex-1 items-center gap-1 overflow-visible">
             {navItems
               .filter((n) => n.visible)
               .map((n) => {
@@ -234,7 +236,7 @@ function App() {
                     onClick={() => setActiveTab(n.id)}
                     title={n.label}
                     aria-label={n.label}
-                    className={`group flex items-center shrink-0 min-h-12 min-w-12 justify-center py-3 ${activeTab === n.id ? "px-4" : "px-3.5 xl:px-4"} rounded-xl text-base font-bold whitespace-nowrap transition-all ${
+                    className={`group relative flex items-center shrink-0 min-h-12 min-w-12 justify-center py-3 ${iconOnlyNav ? "px-3" : activeTab === n.id ? "px-4" : "px-3.5 xl:px-4"} rounded-xl text-base font-bold whitespace-nowrap transition-all ${
                       activeTab === n.id
                         ? "bg-brand-red/10 text-brand-red border border-brand-red/30"
                         : "text-gray-400 hover:text-white hover:bg-brand-card/40 border border-transparent"
@@ -243,7 +245,13 @@ function App() {
                     <Icon size={24} className="shrink-0" />
                     {/* M9/L7: label is always visible — a hover-only label never
                         shows on a touchscreen, leaving the tab unlabeled. */}
-                    <span className="ms-2">{n.label}</span>
+                    {iconOnlyNav ? (
+                      <span className="pointer-events-none absolute top-full mt-2 start-1/2 -translate-x-1/2 z-50 hidden group-hover:block group-focus-visible:block whitespace-nowrap rounded-lg bg-black/90 px-3 py-1.5 text-sm font-bold text-white shadow-lg">
+                        {n.label}
+                      </span>
+                    ) : (
+                      <span className="ms-2">{n.label}</span>
+                    )}
                   </button>
                 );
               })}
@@ -335,6 +343,7 @@ function App() {
         {activeTab === "sessions"   && isManagerOrAbove && <SessionsView currentUser={currentUser} />}
         {activeTab === "audit"      && isManagerOrAbove && <AuditLogView currentUser={currentUser} />}
         {activeTab === "users"      && isAdmin           && <UsersView currentUser={currentUser} />}
+        {activeTab === "settings"   && isAdmin           && <SettingsView />}
       </main>
 
       {/* Global Dialogs */}

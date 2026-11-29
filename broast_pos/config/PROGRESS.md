@@ -96,3 +96,9 @@ Configured values for:
 ## Update 2026-11-28 (QA audit fix, fix/expense-own-drawer branch, PR #114)
 
 - New business rule `MAX_ITEM_QUANTITY = 99`: safety cap on quantity per order line, enforced in `OrderService`/`OrderController`. Previously unbounded. Source: [[qa-audit-2026-11-26]] project memory, finding M2.
+
+## Update 2026-11-29 (Batch 7)
+
+- `TABLE_COUNT` default is now 12 (admin can change it in app_settings).
+
+---

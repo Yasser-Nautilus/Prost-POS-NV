@@ -32,6 +32,8 @@ Migration history:
     v15 → v16: Add auth_throttle table (persisted login lockout, M5).
     v16 → v17: Add orders.tip_amount + cash_ledger TIP_CASH entry type (M8).
     v17 → v18: audit_log is append-only at the DB level (L8).
+    v18 → v19: Add app_settings table (admin-managed table count) and
+              driver_settlements.settlement_kind (trip / day), batch 7.
 """
 
 from __future__ import annotations
@@ -48,7 +50,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Version tracking (bumped when a new migration is added)
 # ---------------------------------------------------------------------------
-LATEST_VERSION = 18
+LATEST_VERSION = 19
 
 # ---------------------------------------------------------------------------
 # Path to the schema file (sibling of this module)
@@ -460,6 +462,28 @@ def _migrate_v16_to_v17(db: DatabaseConnection) -> None:
     _apply_schema(db)
 
 
+def _migrate_v18_to_v19(db: DatabaseConnection) -> None:
+    """Batch 7: driver_settlements.settlement_kind + app_settings table.
+
+    Existing rows are 'trip' unless a day-closure marker points at them, which
+    identifies the old end-of-day settlements (items 4/5).
+    """
+    cols = {row["name"] for row in db.fetch_all("PRAGMA table_info(driver_settlements)")}
+    with db.transaction():
+        if "settlement_kind" not in cols:
+            db.execute(
+                "ALTER TABLE driver_settlements ADD COLUMN settlement_kind TEXT NOT NULL "
+                "DEFAULT 'trip' CHECK (settlement_kind IN ('trip', 'day'))"
+            )
+        for closures in ("driver_day_closures", "driver_business_day_closures"):
+            if db.fetch_one("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (closures,)):
+                db.execute(
+                    f"UPDATE driver_settlements SET settlement_kind='day' "
+                    f"WHERE id IN (SELECT settlement_id FROM {closures} WHERE settlement_id IS NOT NULL)"
+                )
+    _apply_schema(db)
+
+
 # ---------------------------------------------------------------------------
 # Migration registry — maps from_version → migration function
 # NOTE: Must be defined AFTER all migration functions are declared.
@@ -482,4 +506,5 @@ _MIGRATIONS: dict = {
     15: _apply_schema,
     16: _migrate_v16_to_v17,
     17: _apply_schema,
+    18: _migrate_v18_to_v19,
 }

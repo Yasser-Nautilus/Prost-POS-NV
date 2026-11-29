@@ -103,6 +103,23 @@ class ProductService:
 
         self._products.delete_category(category_id)
 
+    def remove_category(self, category_id: int) -> None:
+        """Permanently delete an EMPTY category (unlike hide, which only
+        deactivates it and can be undone).
+
+        Raises:
+            ValueError: if the category is missing or still has products
+                (hidden products count too).
+        """
+        cat = self._products.get_category_by_id(category_id)
+        if cat is None:
+            raise ValueError("الفئة غير موجودة")
+        if self._products.count_products_in_category(category_id):
+            raise ValueError(
+                "لا يمكن حذف فئة بها منتجات، انقل المنتجات أو احذفها أولاً أو استخدم إخفاء الفئة"
+            )
+        self._products.hard_delete_category(category_id)
+
     # ------------------------------------------------------------------
     # Products
     # ------------------------------------------------------------------

@@ -149,3 +149,9 @@ Based on file names, the test suite covers:
 - Full suite: 1,172 passed, 3 skipped. Ruff (`F,E9,I`) clean. Source: [[qa-audit-2026-11-26]] project memory, findings L1/L5/L6/L8.
 
 ---
+
+## Update 2026-11-29 (Batch 7)
+
+- New `test_batch7_features.py` (table count, default delivery, unsent removal, order clock, convert type, category hide vs delete). Version asserts moved to 19; day-settlement e2e now expects the settled driver auto-checked-out.
+
+---

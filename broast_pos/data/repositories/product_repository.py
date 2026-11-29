@@ -77,6 +77,11 @@ class ProductRepository(BaseRepository[Product]):
         )
         self._db.commit()
 
+    def hard_delete_category(self, category_id: int) -> None:
+        """Permanently delete a category row (caller checked it has no products)."""
+        self._db.execute("DELETE FROM categories WHERE id = ?", (category_id,))
+        self._db.commit()
+
     def get_all_categories(self) -> list[Category]:
         """All categories (active and inactive) — for category management screen."""
         rows = self._db.fetch_all(

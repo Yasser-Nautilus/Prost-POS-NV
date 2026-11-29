@@ -233,10 +233,42 @@ class POSBridge(QObject):
             "is_active": u.is_active,
         }
 
+    def _order_clock(self, o: Order) -> dict[str, Any]:
+        """Batch 7 (items 2/9): order age measured by the SAME clock that
+        stamped created_at (the database's), so the elapsed timer can never be
+        off by the browser/OS time zone (the old "02:00:11" on a fresh order).
+
+        ``elapsed_seconds``: age now. ``seconds_to_dispatch``: how long the
+        order took to leave with a driver (None until it is dispatched).
+        """
+        if o.id is None or not o.created_at:
+            return {"elapsed_seconds": None, "seconds_to_dispatch": None}
+        try:
+            row = self._order_svc._db.fetch_one(
+                "SELECT CAST(strftime('%s','now','localtime') AS INTEGER) "
+                "- CAST(strftime('%s', ?) AS INTEGER) AS elapsed, "
+                "(SELECT CAST(strftime('%s', h.changed_at) AS INTEGER) "
+                "   - CAST(strftime('%s', ?) AS INTEGER) "
+                "   FROM order_status_history h "
+                "  WHERE h.order_id = ? AND h.new_status = 'out_for_delivery' "
+                "  ORDER BY h.id DESC LIMIT 1) AS to_dispatch",
+                (o.created_at, o.created_at, o.id),
+            )
+        except Exception:
+            logger.exception("order clock query failed for order %s", o.id)
+            return {"elapsed_seconds": None, "seconds_to_dispatch": None}
+        elapsed = row["elapsed"] if row else None
+        to_dispatch = row["to_dispatch"] if row else None
+        return {
+            "elapsed_seconds": None if elapsed is None else max(0, int(elapsed)),
+            "seconds_to_dispatch": None if to_dispatch is None else max(0, int(to_dispatch)),
+        }
+
     def _order_to_dict(self, o: Order | None) -> dict[str, Any] | None:
         if not o:
             return None
         return {
+            **self._order_clock(o),
             "id": o.id,
             "invoice_no": o.invoice_no,
             "shift_id": o.shift_id,
@@ -728,6 +760,40 @@ class POSBridge(QObject):
                 self._audit_event("category_deleted", "category", payload.get("category_id"))
                 return json.dumps({"success": True})
 
+            elif action == "convert_order_type":
+                if not self._current_user:
+                    return json.dumps({"success": False, "error": "يجب تسجيل الدخول أولاً"})
+                try:
+                    saved = self._order_svc.convert_order_type(
+                        int(payload.get("order_id")),
+                        payload.get("new_type"),
+                        self._current_user,
+                        table_no=payload.get("table_no"),
+                        customer_phone=payload.get("customer_phone"),
+                        customer_name=payload.get("customer_name"),
+                        customer_address=payload.get("customer_address"),
+                        zone_id=payload.get("zone_id"),
+                    )
+                except (ValueError, TypeError) as e:
+                    return json.dumps({"success": False, "error": str(e)})
+                self._trigger_orders_changed()
+                return json.dumps({"success": True, "data": {"order_id": saved.id,
+                                   "order_type": saved.order_type.value, "total": saved.total}})
+
+            elif action == "remove_category":
+                # Batch 7 (item 13): permanent delete, separate from hide.
+                if not self._current_user or not self._current_user.is_manager_or_above():
+                    return json.dumps({"success": False, "error": "يتطلب صلاحيات مدير"})
+                try:
+                    cid = int(payload.get("category_id"))
+                    old = self._product.get_category(cid) if hasattr(self._product, "get_category") else None
+                    self._product.remove_category(cid)
+                except (ValueError, TypeError) as e:
+                    return json.dumps({"success": False, "error": str(e)})
+                self._audit_event("category_deleted", "category", cid,
+                                  before={"name": old.name} if old else None)
+                return json.dumps({"success": True})
+
             # ── Monthly / yearly reports (manager+) ───────────────────────────
             elif action in ("get_report_monthly", "get_report_yearly"):
                 if not self._reports_ctrl:
@@ -995,6 +1061,30 @@ class POSBridge(QObject):
                     return json.dumps({"success": False, "error": f"فشل الاستعادة: {e}"})
                 return json.dumps({"success": True, "data": {"path": str(result)}})
 
+            elif action == "get_app_settings":
+                # Batch 7 (item 4): any logged-in user reads the settings the
+                # UI needs (table picker count). Only admin can change them.
+                from broast_pos.data.repositories.settings_repository import (
+                    SettingsRepository,
+                )
+
+                repo = SettingsRepository(self._order_svc._db)
+                return json.dumps({"success": True, "data": {"table_count": repo.get_table_count()}})
+
+            elif action == "set_app_settings":
+                if not self._current_user or self._current_user.role.value != "admin":
+                    return json.dumps({"success": False, "error": "يتطلب صلاحيات مدير النظام"})
+                from broast_pos.data.repositories.settings_repository import (
+                    SettingsRepository,
+                )
+
+                repo = SettingsRepository(self._order_svc._db)
+                if "table_count" in payload:
+                    repo.set_table_count(payload.get("table_count"))
+                    self._audit_event("settings_changed", "app_settings", None,
+                                      after={"table_count": repo.get_table_count()})
+                return json.dumps({"success": True, "data": {"table_count": repo.get_table_count()}})
+
             elif action == "get_printer_status":
                 # H14: visible readiness per printer — the UI can show a
                 # warning badge instead of only finding out on a failed print.
@@ -1143,7 +1233,7 @@ class POSBridge(QObject):
     def _dispatch_order(self, action: str, payload: dict) -> str:
         ctrl = self._order_ctrl
         if action == "new_order":
-            o = ctrl.new_order(payload.get("order_type", "dine_in"))
+            o = ctrl.new_order(payload.get("order_type", "delivery"))
             return json.dumps({"success": True, "data": self._order_to_dict(o)})
         elif action == "get_current_order":
             return json.dumps({"success": True, "data": self._order_to_dict(ctrl.current_order)})
@@ -1580,6 +1670,11 @@ class POSBridge(QObject):
                             "error": "لا يمكن تسليم درج كاشير آخر",
                         })
                 to_user_id = payload["to_user_id"]
+                if outgoing_session is not None and outgoing_session.user_id == to_user_id:
+                    return json.dumps({
+                        "success": False,
+                        "error": "لا يمكن تسليم الدرج لنفس الكاشير صاحب الدرج",
+                    })
                 if self._auth is not None:
                     to_user = self._auth.get_user_by_id(to_user_id)
                     if to_user is not None and to_user.cashier_slot is None:

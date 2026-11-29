@@ -43,5 +43,8 @@ class DriverSettlement:
     # Optional manager notes
     notes: str | None = None
 
+    # 'trip' = single-trip settlement, 'day' = end-of-day settlement (batch 7, item 5)
+    settlement_kind: str = "trip"
+
     # Timestamps (set by DB)
     settled_at: str | None = None   # ISO 8601 timestamp

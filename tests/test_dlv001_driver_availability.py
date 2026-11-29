@@ -29,6 +29,7 @@ def _make_service(driver_status=DriverStatus.AVAILABLE, trip_for_order=None):
     stub_order.status = OrderStatus.NEW
     order_repo.get_by_id.return_value = stub_order
 
+    delivery_repo._db.fetch_one.return_value = None  # not day-settled
     user_repo = MagicMock()
     stub_user = MagicMock()
     stub_user.display_name = "Test Driver"

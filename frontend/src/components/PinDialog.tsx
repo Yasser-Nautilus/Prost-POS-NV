@@ -75,7 +75,7 @@ export const PinDialog: React.FC<PinDialogProps> = ({
               type="password"
               aria-label="رمز PIN للمدير"
               onChange={(e) => setPin(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") handleSubmit(); }}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleSubmit(); } }}
               value={pin}
               placeholder="••••"
               className="w-full text-center text-3xl tracking-widest bg-transparent border-none text-white focus:outline-none placeholder-gray-600"

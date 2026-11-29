@@ -225,7 +225,7 @@ MAX_DISCOUNT_PERCENT: int = 100             # Safety cap — discount ≤ subtot
 MAX_ITEM_QUANTITY: int = 99                 # Safety cap — quantity per order line
 DISCOUNT_TYPES: tuple[str, ...] = ("flat", "percent")
 ORDER_NUMBER_PREFIX: str = ""               # Optional invoice prefix
-TABLE_COUNT: int = 10                       # Dine-in table grid count
+TABLE_COUNT: int = 12                       # Default dine-in table count (admin setting app_settings.table_count overrides)
 AUTO_PRINT_KITCHEN: bool = True
 AUTO_PRINT_RECEIPT: bool = True
 TAKEAWAY_AUTO_COMPLETE_MINUTES: int = 20    # Visual highlight timer
@@ -322,4 +322,3 @@ def update_takeaway_auto_complete_minutes(minutes: int) -> None:
         logger.info("Saved takeaway_auto_complete_minutes=%d to %s", minutes, config_path.name)
     except Exception:
         logger.exception("Failed to write restaurant config to %s", config_path)
-

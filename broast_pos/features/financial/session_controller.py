@@ -135,6 +135,11 @@ class SessionController:
 
         Returns {'closed': {...}, 'new': {...}}.
         """
+        # Batch 7 (item 10): the recipient can never be the drawer's own owner.
+        outgoing_owner = self._svc.get_session_by_id(from_session_id)
+        if outgoing_owner is not None and outgoing_owner.user_id == to_user_id:
+            raise ValueError("لا يمكن تسليم الدرج لنفس الكاشير صاحب الدرج")
+
         # H05: Cashiers may only handover their own session; recipient cannot be a driver
         if self._auth is not None and actor_id is not None:
             actor = self._auth.get_user_by_id(actor_id)

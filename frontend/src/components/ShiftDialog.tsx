@@ -183,7 +183,7 @@ export const ShiftDialog: React.FC<ShiftDialogProps> = ({
       </label>
       <p className="text-xs text-gray-400">أدخل المبلغ الفعلي، حتى إن كان صفراً. لا تفتح درجاً يستخدمه كاشير آخر.</p>
       {openingError && <p role="alert" className="text-sm text-red-400">{openingError}</p>}
-      <button onClick={handleOpenShift}
+      <button data-enter-primary onClick={handleOpenShift}
         disabled={loading || !sessionLoaded || !station || !validOpeningCash}
         className="w-full py-3 px-4 bg-brand-red text-brand-dark font-bold rounded-xl disabled:opacity-50 flex items-center justify-center gap-2">
         {loading ? <Loader2 size={18} className="animate-spin" /> : <Power size={18} />}
@@ -367,6 +367,7 @@ export const ShiftDialog: React.FC<ShiftDialogProps> = ({
                     )}
                   </div>
                   <button
+                    data-enter-primary
                     onClick={performTransfer}
                     disabled={!transferTarget || loading}
                     className="w-full py-3 bg-brand-red text-brand-dark hover:bg-opacity-90 font-bold rounded-xl flex items-center justify-center gap-2 active:translate-y-0.5 btn-hover-active disabled:opacity-50 disabled:cursor-not-allowed"
@@ -437,13 +438,13 @@ export const ShiftDialog: React.FC<ShiftDialogProps> = ({
                       </div>
                       {/* Pending (uncashed) orders — visible to the cashier. */}
                       <div className="bg-brand-card/40 p-4 rounded-xl border border-brand-border/30">
-                        <span className="text-gray-400 text-xs block">صالة وتيك أواي معلقة</span>
+                        <span className="text-gray-400 text-xs block">إجمالي الأوردرات المعلقة (كل الأنواع)</span>
                         <span className="text-xl font-bold text-yellow-500 mt-1 block">
-                          {((summary.pending_dinein || 0) + (summary.pending_kitchen || 0)).toFixed(2)} ج.م
+                          {((summary.pending_dinein || 0) + (summary.pending_kitchen || 0) + (summary.pending_delivery || 0)).toFixed(2)} ج.م
                         </span>
                       </div>
                       <div className="bg-brand-card/40 p-4 rounded-xl border border-brand-border/30">
-                        <span className="text-gray-400 text-xs block">معلق طيارين (دليفري)</span>
+                        <span className="text-gray-400 text-xs block">معلق طيارين (أوردرات مع السائقين ولم تُحصَّل)</span>
                         <span className="text-xl font-bold text-yellow-500 mt-1 block">
                           {(summary.pending_delivery || 0).toFixed(2)} ج.م
                         </span>

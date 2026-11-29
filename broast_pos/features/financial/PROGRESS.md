@@ -229,3 +229,9 @@ Handles legacy financial bridge actions:
 - `FinancialController.get_active_shift()` no longer swallows exceptions; a failed read is reported instead of showing "no open shift".
 
 ---
+
+## Update 2026-11-29 (Batch 7)
+
+- `do_handover` refuses a recipient equal to the session owner.
+
+---

@@ -134,13 +134,23 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ currentUser }) => {
   };
 
   const handleDeleteCategory = async (cat: any) => {
-    if (!(await showConfirm(`هل تريد حذف الفئة "${cat.name}"؟`))) return;
+    if (!(await showConfirm(`هل تريد حذف الفئة "${cat.name}" نهائياً؟ (لو عايز تخفيها بس استخدم زر الإخفاء)`))) return;
     try {
-      await bridge.call("delete_category", { category_id: cat.id });
+      await bridge.call("remove_category", { category_id: cat.id });
       if (selectedCatId === cat.id) setSelectedCatId(null);
       await fetchAll();
     } catch (err: any) {
       alert("فشل حذف الفئة: " + err.message);
+    }
+  };
+
+  const handleToggleCategory = async (cat: any) => {
+    if (cat.is_active && !(await showConfirm(`هل تريد إخفاء الفئة "${cat.name}" من شاشة الكاشير؟ يمكنك إظهارها لاحقاً.`))) return;
+    try {
+      await bridge.call("update_category", { category_id: cat.id, is_active: !cat.is_active });
+      await fetchAll();
+    } catch (err: any) {
+      alert("فشل تغيير حالة الفئة: " + err.message);
     }
   };
 
@@ -336,7 +346,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ currentUser }) => {
       {section === "zones" && isManagerOrAbove ? <ZonesPanel /> : (
       <div className="flex flex-1 overflow-hidden p-6 gap-6">
         {/* Category sidebar */}
-        <div className="w-48 flex-shrink-0 space-y-2 overflow-y-auto">
+        <div className="w-60 flex-shrink-0 space-y-2 overflow-y-auto">
           <h4 className="text-xs font-bold text-gray-500 mb-3">الفئات</h4>
           {categories.map((cat, index) => (
             <div
@@ -370,46 +380,33 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ currentUser }) => {
                 className="flex-shrink-0 text-gray-600 group-hover:text-gray-400 transition-colors"
               />
               <span className="text-sm font-bold truncate flex-1">{cat.name}</span>
+              {/* Batch 7 (item 13): three always-visible buttons — edit, hide/show, delete. */}
               <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openEditCategory(cat);
-                }}
+                onClick={(e) => { e.stopPropagation(); openEditCategory(cat); }}
                 aria-label="تعديل الفئة"
                 title="تعديل الفئة"
-                className="opacity-0 group-hover:opacity-100 text-gray-500 hover:text-brand-red transition-all"
+                className="p-1 text-gray-400 hover:text-brand-red transition-all"
               >
-                <Edit3 size={12} />
+                <Edit3 size={14} />
               </button>
-              {isManagerOrAbove && !cat.is_active && (
+              {isManagerOrAbove && (
                 <button
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    try {
-                      await bridge.call("update_category", { category_id: cat.id, is_active: true });
-                      await fetchAll();
-                    } catch (err: any) {
-                      alert("فشل التفعيل: " + err.message);
-                    }
-                  }}
-                  aria-label="إعادة تفعيل الفئة"
-                  title="إعادة تفعيل الفئة"
-                  className="text-xs text-brand-teal hover:underline"
+                  onClick={(e) => { e.stopPropagation(); handleToggleCategory(cat); }}
+                  aria-label={cat.is_active ? "إخفاء الفئة" : "إظهار الفئة"}
+                  title={cat.is_active ? "إخفاء الفئة من شاشة الكاشير" : "إظهار الفئة"}
+                  className="p-1 text-gray-400 hover:text-brand-teal transition-all"
                 >
-                  تفعيل
+                  {cat.is_active ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
               )}
-              {isManagerOrAbove && cat.is_active && (
+              {isManagerOrAbove && (
                 <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleDeleteCategory(cat);
-                  }}
+                  onClick={(e) => { e.stopPropagation(); handleDeleteCategory(cat); }}
                   aria-label="حذف الفئة"
-                  title="حذف الفئة"
-                  className="opacity-0 group-hover:opacity-100 text-gray-500 hover:text-red-400 transition-all"
+                  title="حذف الفئة نهائياً"
+                  className="p-1 text-gray-400 hover:text-red-400 transition-all"
                 >
-                  <Trash2 size={12} />
+                  <Trash2 size={14} />
                 </button>
               )}
             </div>

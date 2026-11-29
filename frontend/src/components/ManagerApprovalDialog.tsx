@@ -100,7 +100,7 @@ export const ManagerApprovalDialog: React.FC<ManagerApprovalDialogProps> = ({
             value={pin}
             aria-label="رمز PIN للمدير"
             onChange={(e) => setPin(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") submit(); }}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } }}
             className="w-full bg-brand-dark border border-brand-border/50 rounded-xl p-3 text-white font-mono text-center text-lg tracking-widest focus:outline-none focus:border-red-500"
             placeholder="••••"
           />

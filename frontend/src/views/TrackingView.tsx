@@ -9,6 +9,7 @@ import {
 // Keep in sync with OrderService.TAKEAWAY_AUTO_CLOSE_MINUTES on the backend.
 const TAKEAWAY_WINDOW_SECS = 30 * 60;
 import { bridge } from "../bridge";
+import { ConvertOrderDialog, ConvertButton } from "../components/ConvertOrderDialog";
 import { CustomerHistoryModal } from "../components/CustomerHistoryModal";
 
 interface TrackingViewProps {
@@ -33,35 +34,60 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   cancelled:        { label: "ملغي",                  color: "text-red-400" },
 };
 
-/** Format elapsed time from a datetime string → "HH:MM:SS" */
-function formatElapsed(dateStr: string | null): string {
-  if (!dateStr) return "—";
-  const secs = Math.max(0, Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000));
+// Batch 7 (items 2/9): an order is "late" when it has been waiting this long
+// without leaving with a driver.
+const LATE_ORDER_SECS = 45 * 60;
+
+/** Seconds since an order was created. The backend measures it with the same
+ *  clock that stamped created_at (`elapsed_seconds`), so the browser's time
+ *  zone can never shift it (the old "02:00:11" on a brand-new order). Once a
+ *  delivery order has left with a driver, the timer stops at the time it took
+ *  to dispatch (`seconds_to_dispatch`). */
+function orderElapsedSecs(order: any, nowMs: number): number | null {
+  if (order?.seconds_to_dispatch != null && order?.status === "out_for_delivery") {
+    return order.seconds_to_dispatch;
+  }
+  if (order?.elapsed_seconds != null) {
+    const base = order._fetched_at ?? nowMs;
+    return Math.max(0, order.elapsed_seconds + Math.floor((nowMs - base) / 1000));
+  }
+  if (!order?.created_at) return null;
+  return Math.max(0, Math.floor((nowMs - new Date(String(order.created_at).replace(" ", "T")).getTime()) / 1000));
+}
+
+/** A delivery order stuck for 45+ minutes without leaving with a driver. */
+function isLateOrder(order: any, nowMs: number): boolean {
+  if (order?.order_type !== "delivery" || order?.status === "out_for_delivery") return false;
+  const secs = orderElapsedSecs(order, nowMs);
+  return secs != null && secs >= LATE_ORDER_SECS;
+}
+
+function formatSecs(secs: number | null): string {
+  if (secs == null) return "—";
   const h = Math.floor(secs / 3600);
   const m = Math.floor((secs % 3600) / 60);
   const s = secs % 60;
   return [h, m, s].map((v) => v.toString().padStart(2, "0")).join(":");
 }
 
-/** Self-updating timer cell */
-const LiveTimer: React.FC<{ since: string | null; urgentSecs?: number }> = ({ since, urgentSecs = 1800 }) => {
-  const [display, setDisplay] = useState(() => formatElapsed(since));
-  const [isUrgent, setIsUrgent] = useState(false);
+/** One shared 1-second clock for a table, so every row (and its late colour) updates together. */
+function useNowMs(): number {
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const update = () => {
-      setDisplay(formatElapsed(since));
-      if (since) {
-        const elapsed = Math.floor((Date.now() - new Date(since).getTime()) / 1000);
-        setIsUrgent(elapsed >= urgentSecs);
-      }
-    };
-    update();
-    const id = setInterval(update, 1000);
+    const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [since, urgentSecs]);
+  }, []);
+  return now;
+}
+
+/** Self-updating timer cell */
+const LiveTimer: React.FC<{ order: any; nowMs: number; urgentSecs?: number }> = ({ order, nowMs, urgentSecs = 1800 }) => {
+  const secs = orderElapsedSecs(order, nowMs);
+  const stopped = order?.status === "out_for_delivery" && order?.seconds_to_dispatch != null;
+  const isUrgent = !stopped && secs != null && secs >= urgentSecs;
   return (
-    <span className={`font-mono font-bold tabular-nums text-xs ${isUrgent ? "text-red-400 animate-pulse" : "text-brand-red"}`}>
-      {display}
+    <span className={`font-mono font-bold tabular-nums text-xs ${stopped ? "text-gray-400" : isUrgent ? "text-red-400 animate-pulse" : "text-brand-red"}`}>
+      {formatSecs(secs)}
     </span>
   );
 };
@@ -110,7 +136,9 @@ const ReprintButton: React.FC<{ order: any; onReprint: (id: number) => void; pri
 // cashier can add items, settle & close, or move it to another table. No inline
 // action column — the whole row is the affordance.
 const DineInTable: React.FC<{ orders: any[]; onResume: (o: any) => void; onCancel: (id: number) => void; onReprint: (id: number) => void; printingId: number | null; canCancel: boolean }> =
-  ({ orders, onResume, onCancel, onReprint, printingId, canCancel }) => (
+  ({ orders, onResume, onCancel, onReprint, printingId, canCancel }) => {
+    const nowMs = useNowMs();
+    return (
     <table className="w-full text-sm">
       <thead>
         <tr className="bg-brand-card/80 text-gray-400 text-xs">
@@ -147,7 +175,7 @@ const DineInTable: React.FC<{ orders: any[]; onResume: (o: any) => void; onCance
                 <span className={`text-[10px] font-bold ${status.color}`}>{status.label}</span>
               </td>
               <td className="py-2.5 px-3 text-center">
-                <LiveTimer since={order.created_at} urgentSecs={1800} />
+                <LiveTimer order={order} nowMs={nowMs} urgentSecs={1800} />
               </td>
               <td className="py-2.5 px-3 text-center text-brand-red font-black font-mono text-sm">
                 {(order.total || 0).toFixed(2)} ج.م
@@ -156,6 +184,7 @@ const DineInTable: React.FC<{ orders: any[]; onResume: (o: any) => void; onCance
                   keeps the row's click (open table) from firing. */}
               <td className="py-2.5 px-3 text-center" onClick={(e) => e.stopPropagation()}>
                 <ReprintButton order={order} onReprint={onReprint} printingId={printingId} />
+                <ConvertButton order={order} />
                 {canCancel && order.status !== "completed" && order.status !== "cancelled" && (
                   <button
                     onClick={() => onCancel(order.id)}
@@ -171,10 +200,13 @@ const DineInTable: React.FC<{ orders: any[]; onResume: (o: any) => void; onCance
         })}
       </tbody>
     </table>
-  );
+    );
+  };
 
 const DeliveryPickupTable: React.FC<{ orders: any[]; onCancel: (id: number) => void; onResume: (o: any) => void; onReprint: (id: number) => void; printingId: number | null; canCancel: boolean; onViewCustomer?: (order: any) => void; onHandover?: (o: any) => void }> =
-  ({ orders, onCancel, onResume, onReprint, printingId, canCancel, onViewCustomer, onHandover }) => (
+  ({ orders, onCancel, onResume, onReprint, printingId, canCancel, onViewCustomer, onHandover }) => {
+    const nowMs = useNowMs();
+    return (
     <table className="w-full text-sm">
       <thead>
         <tr className="bg-brand-card/80 text-gray-400 text-xs">
@@ -201,8 +233,8 @@ const DeliveryPickupTable: React.FC<{ orders: any[]; onCancel: (id: number) => v
             <tr
               key={order.id}
               onClick={() => canAddItems && onResume(order)}
-              title={canAddItems ? "افتح الطلب" : undefined}
-              className={`border-t border-brand-border/20 transition-colors ${canAddItems ? "cursor-pointer hover:bg-brand-red/5" : ""} ${i % 2 === 0 ? "bg-brand-dark" : "bg-brand-card/20"}`}
+              className={`border-t border-brand-border/20 transition-colors ${canAddItems ? "cursor-pointer hover:bg-brand-red/5" : ""} ${isLateOrder(order, nowMs) ? "bg-red-900/40 border-red-700/50" : i % 2 === 0 ? "bg-brand-dark" : "bg-brand-card/20"}`}
+              title={isLateOrder(order, nowMs) ? "متأخر: أكثر من 45 دقيقة ولم يخرج للتوصيل" : canAddItems ? "افتح الطلب" : undefined}
             >
               <td className="py-2.5 px-3 text-gray-400 font-mono text-xs">#{order.invoice_no || order.id}</td>
               <td className="py-2.5 px-3">
@@ -245,7 +277,7 @@ const DeliveryPickupTable: React.FC<{ orders: any[]; onCancel: (id: number) => v
                 <span className={`text-[10px] font-bold ${status.color}`}>{status.label}</span>
               </td>
               <td className="py-2.5 px-3 text-center">
-                <LiveTimer since={order.created_at} urgentSecs={1200} />
+                <LiveTimer order={order} nowMs={nowMs} urgentSecs={LATE_ORDER_SECS} />
               </td>
               <td className="py-2.5 px-3 text-center text-brand-red font-black font-mono text-sm">
                 {(order.total || 0).toFixed(2)} ج.م
@@ -265,6 +297,7 @@ const DeliveryPickupTable: React.FC<{ orders: any[]; onCancel: (id: number) => v
                     </button>
                   )}
                   <ReprintButton order={order} onReprint={onReprint} printingId={printingId} />
+                  <ConvertButton order={order} />
                   {canCancel && order.status !== "completed" && order.status !== "cancelled" && order.status !== "out_for_delivery" && (
                     <button
                       onClick={() => onCancel(order.id)}
@@ -281,7 +314,8 @@ const DeliveryPickupTable: React.FC<{ orders: any[]; onCancel: (id: number) => v
         })}
       </tbody>
     </table>
-  );
+    );
+  };
 
 const TakeawayTable: React.FC<{ orders: any[]; onCancel: (id: number) => void; onResume: (o: any) => void; onReprint: (id: number) => void; printingId: number | null; canCancel: boolean }> =
   ({ orders, onCancel, onResume, onReprint, printingId, canCancel }) => (
@@ -305,8 +339,8 @@ const TakeawayTable: React.FC<{ orders: any[]; onCancel: (id: number) => void; o
             <tr
               key={order.id}
               onClick={() => canAddItems && onResume(order)}
-              title={canAddItems ? "افتح الطلب" : undefined}
-              className={`border-t border-brand-border/20 transition-colors ${canAddItems ? "cursor-pointer hover:bg-brand-red/5" : ""} ${i % 2 === 0 ? "bg-brand-dark" : "bg-brand-card/20"}`}
+              className={`border-t border-brand-border/20 transition-colors ${canAddItems ? "cursor-pointer hover:bg-brand-red/5" : ""} ${false ? "bg-red-900/40 border-red-700/50" : i % 2 === 0 ? "bg-brand-dark" : "bg-brand-card/20"}`}
+              title={false ? "متأخر: أكثر من 45 دقيقة ولم يخرج للتوصيل" : canAddItems ? "افتح الطلب" : undefined}
             >
               <td className="py-2.5 px-3 text-gray-400 font-mono text-xs">#{order.invoice_no || order.id}</td>
               <td className="py-2.5 px-3 text-gray-400 text-xs">
@@ -328,6 +362,7 @@ const TakeawayTable: React.FC<{ orders: any[]; onCancel: (id: number) => void; o
                   stopPropagation so the button doesn't trigger the row click. */}
               <td className="py-2.5 px-3 text-center" onClick={(e) => e.stopPropagation()}>
                 <ReprintButton order={order} onReprint={onReprint} printingId={printingId} />
+                <ConvertButton order={order} />
                 {canCancel && order.status !== "completed" && order.status !== "cancelled" && (
                   <button
                     onClick={() => onCancel(order.id)}
@@ -463,7 +498,8 @@ export const TrackingView: React.FC<TrackingViewProps> = ({ onResumeOrder, onHan
     setLoading(true);
     try {
       const res = await bridge.call("get_active_orders");
-      setOrders(res || []);
+      const stamp = Date.now();
+      setOrders((res || []).map((o: any) => ({ ...o, _fetched_at: stamp })));
     } catch (e) {
       console.error(e);
     } finally {
@@ -517,6 +553,13 @@ export const TrackingView: React.FC<TrackingViewProps> = ({ onResumeOrder, onHan
     byType[o.order_type].push(o);
   }
 
+  const [convertOrder, setConvertOrder] = useState<any>(null);
+  useEffect(() => {
+    const h = (e: any) => setConvertOrder(e.detail);
+    window.addEventListener("convert-order", h);
+    return () => window.removeEventListener("convert-order", h);
+  }, []);
+
   const handleCancelClick = (orderId: number) => {
     setPendingCancelOrderId(orderId);
     setShowCancelDialog(true);
@@ -545,6 +588,13 @@ export const TrackingView: React.FC<TrackingViewProps> = ({ onResumeOrder, onHan
 
   return (
     <div className="flex-1 overflow-y-auto p-4 space-y-5 h-[calc(100vh-64px)] bg-brand-dark">
+      {convertOrder && (
+        <ConvertOrderDialog
+          order={convertOrder}
+          onClose={() => setConvertOrder(null)}
+          onDone={() => { setConvertOrder(null); fetchOrders(); }}
+        />
+      )}
       {/* Header */}
       <div className="flex justify-between items-center">
         <div className="flex items-center gap-3">
