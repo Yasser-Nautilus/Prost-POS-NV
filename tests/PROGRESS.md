@@ -159,3 +159,7 @@ Based on file names, the test suite covers:
 ## Update 2026-11-29 (Batch 8)
 
 - New `tests/test_batch8_features.py` (16 cases): explicit local-time order stamps, online-fee rule (500 -> +5, above -> +10), cash no fee, report fee counts, SystemUpdater with a fake runner (dirty tree, backup first, pull failure), admin-only guards, sheet sync with a fake client (cells, missing tab/key, overflow). Full suite: 1201+ passed.
+
+## Update 2026-11-30 (Batch 9)
+
+- New `tests/test_batch9_features.py` (11 cases): bot buttons answer only for allowed IDs, idle without token/IDs, token change picked up live, shift-closed text, admin-only Telegram settings that never return the token, per-trip settlement history row.
