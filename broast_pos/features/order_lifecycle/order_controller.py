@@ -234,7 +234,7 @@ class OrderController:
     def remove_item(self, index: int, manager_pin: str | None = None) -> tuple[bool, str]:
         """Remove item from order.
 
-        If order is saved (has ID), requires manager PIN.
+        If the item is already saved (sent to the kitchen), requires manager PIN.
 
         Returns:
             (success, message)
@@ -247,8 +247,10 @@ class OrderController:
             return False, "لا يمكن حذف عنصر من طلب مدفوع"
 
         if 0 <= index < len(self._current_order.items):
-            # If order is already saved, require manager PIN
-            if self._current_order.id is not None:
+            # Batch 7 (item 12): only items already SAVED (sent to the
+            # kitchen, so they have a DB id) need manager approval. An item
+            # added in this unsaved cart or amendment can be removed freely.
+            if self._current_order.id is not None and self._current_order.items[index].id is not None:
                 if not manager_pin:
                     current_user = self._auth_svc.get_current_user()
                     if not (current_user and current_user.is_manager_or_above()):
