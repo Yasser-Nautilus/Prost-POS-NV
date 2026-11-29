@@ -396,6 +396,10 @@ CREATE TABLE IF NOT EXISTS driver_settlements (
 
     notes               TEXT,
 
+    -- Batch 7 (item 5): 'trip' = one trip settled on its own; 'day' = the
+    -- end-of-day settlement (the whole day's total, books the delivery fee).
+    settlement_kind     TEXT    NOT NULL DEFAULT 'trip' CHECK (settlement_kind IN ('trip', 'day')),
+
     settled_at          TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
@@ -587,4 +591,12 @@ CREATE TABLE IF NOT EXISTS auth_throttle (
     throttle_key     TEXT    PRIMARY KEY,
     attempt_count    INTEGER NOT NULL,
     first_attempt_at REAL    NOT NULL   -- time.time() (wall clock) at first failure
+);
+
+-- Batch 7 (item 4): admin-managed settings (key/value). First key:
+-- "table_count" (dine-in tables). Missing key = config.TABLE_COUNT default.
+CREATE TABLE IF NOT EXISTS app_settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
