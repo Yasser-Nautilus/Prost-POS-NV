@@ -424,3 +424,7 @@ The core POS functionality — order management, product/customer management, de
 
 9. Owner Telegram bot (read-only, buttons): token and allowed IDs are admin-only Settings fields (see operations/PROGRESS.md).
 10. Trips settled from the delivery window now appear in "سجل التسويات السابقة" (see core/services/PROGRESS.md).
+
+## Update 2026-11-30 (Batch 11)
+
+12. Owner Telegram bot v2: drivers, top items, pending orders by type, past days and "مقارنة بأمس" buttons; automatic summary when the work day closes; instant alerts for a cancelled order, a discount and an expense above admin-set limits (see operations/PROGRESS.md).
