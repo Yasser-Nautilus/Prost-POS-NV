@@ -1063,6 +1063,23 @@ class POSBridge(QObject):
                     return json.dumps({"success": False, "error": f"فشل الاستعادة: {e}"})
                 return json.dumps({"success": True, "data": {"path": str(result)}})
 
+            elif action == "restart_app":
+                # Batch 12: after a finished update, relaunch the app by itself.
+                if not self._current_user or self._current_user.role.value != "admin":
+                    return json.dumps({"success": False, "error": "يتطلب صلاحيات مدير النظام"})
+                if self._updater is None:
+                    return json.dumps({"success": False, "error": "مفيش تحديث خلص ومستني إعادة تشغيل"})
+                try:
+                    self._updater.relaunch()
+                except (ValueError, OSError) as e:
+                    return json.dumps({"success": False, "error": str(e)})
+                self._audit_event("system_restart", "system", None)
+                from PyQt6.QtCore import QTimer
+                from PyQt6.QtWidgets import QApplication
+
+                QTimer.singleShot(800, lambda: QApplication.quit())
+                return json.dumps({"success": True, "data": {"restarting": True}})
+
             elif action in ("start_system_update", "get_system_update_status"):
                 # Batch 8 (item 6): admin-only one-click update (git pull +
                 # frontend build). Runs in a background thread; the UI polls.
