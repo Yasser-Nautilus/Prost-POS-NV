@@ -87,3 +87,5 @@ Loads printer configuration from `printers.json`, mapping printer roles to hardw
 | ESCPOSPrinter | `escpos_printer.py` | Implemented |
 | PrinterConfig | `printer_config.py` | Implemented |
 | Hardware validation | — | Needs Verification |
+
+- Batch 15 (2026-11-30): `PrintingFlowController` now treats a False result from a print trigger as a failure (counts it, calls the failure callback, returns False). Before, only exceptions counted.
