@@ -142,6 +142,7 @@ export function SettingsView() {
         <Settings size={26} /> الإعدادات
       </h1>
       <div className="grid gap-6 lg:grid-cols-2 items-start" data-testid="settings-grid">
+      <div className="flex flex-col gap-6">
       {loading ? (
         <Loader2 className="animate-spin" />
       ) : (
@@ -176,6 +177,40 @@ export function SettingsView() {
         </form>
       )}
 
+      <div className="bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3" aria-label="الشيت">
+        <h2 className="font-bold text-lg flex items-center gap-2"><RefreshCw size={20} /> مزامنة الشيت</h2>
+        <p className="text-sm text-gray-400">
+          الشيت بيتحدث لوحده وقت قفل اليوم ومن غير إعادة محاولة. لو فشل أو اتغير الشيت، اختار اليوم وأعد المزامنة (بتكتب في نفس الخانات).
+        </p>
+        {daysErr && <p className="text-red-400" role="alert">{daysErr}</p>}
+        {days.length === 0 && !daysErr && <p className="text-sm text-gray-400">مفيش أيام مقفولة لسه.</p>}
+        <ul className="space-y-2">
+          {days.map((d) => {
+            const r = syncRes[d.id];
+            return (
+              <li key={d.id} className="rounded-xl border border-brand-border/60 p-3" data-testid={`closed-day-${d.id}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold">{d.date} <span className="text-sm text-gray-400" dir="ltr">({d.tab})</span></span>
+                  <button
+                    type="button"
+                    disabled={r === "busy"}
+                    onClick={() => void resync(d.id)}
+                    className="min-h-12 px-4 rounded-xl bg-brand-red text-white font-bold flex items-center gap-2 disabled:opacity-50"
+                  >
+                    {r === "busy" ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />} إعادة مزامنة الشيت
+                  </button>
+                </div>
+                {r && r !== "busy" && (
+                  <p className={`mt-2 text-sm font-bold ${r.status === "ok" ? "text-green-400" : r.status === "skipped" ? "text-yellow-400" : "text-red-400"}`} role="status">{r.message}</p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      </div>
+
+      <div className="flex flex-col gap-6">
       <form
         onSubmit={(e) => { e.preventDefault(); void saveTg(); }}
         className="bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3"
@@ -243,38 +278,6 @@ export function SettingsView() {
         {tgMsg && <p className={tgMsg.ok ? "text-green-400" : "text-red-400"} role="status">{tgMsg.text}</p>}
       </form>
 
-      <div className="bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3" aria-label="الشيت">
-        <h2 className="font-bold text-lg flex items-center gap-2"><RefreshCw size={20} /> مزامنة الشيت</h2>
-        <p className="text-sm text-gray-400">
-          الشيت بيتحدث لوحده وقت قفل اليوم ومن غير إعادة محاولة. لو فشل أو اتغير الشيت، اختار اليوم وأعد المزامنة (بتكتب في نفس الخانات).
-        </p>
-        {daysErr && <p className="text-red-400" role="alert">{daysErr}</p>}
-        {days.length === 0 && !daysErr && <p className="text-sm text-gray-400">مفيش أيام مقفولة لسه.</p>}
-        <ul className="space-y-2">
-          {days.map((d) => {
-            const r = syncRes[d.id];
-            return (
-              <li key={d.id} className="rounded-xl border border-brand-border/60 p-3" data-testid={`closed-day-${d.id}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold">{d.date} <span className="text-sm text-gray-400" dir="ltr">({d.tab})</span></span>
-                  <button
-                    type="button"
-                    disabled={r === "busy"}
-                    onClick={() => void resync(d.id)}
-                    className="min-h-12 px-4 rounded-xl bg-brand-red text-white font-bold flex items-center gap-2 disabled:opacity-50"
-                  >
-                    {r === "busy" ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />} إعادة مزامنة الشيت
-                  </button>
-                </div>
-                {r && r !== "busy" && (
-                  <p className={`mt-2 text-sm font-bold ${r.status === "ok" ? "text-green-400" : r.status === "skipped" ? "text-yellow-400" : "text-red-400"}`} role="status">{r.message}</p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-
       <div className="bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3">
         <h2 className="font-bold text-lg flex items-center gap-2"><RefreshCw size={20} /> تحديث النظام</h2>
         <p className="text-sm text-gray-400">
@@ -311,6 +314,7 @@ export function SettingsView() {
         {update?.needs_restart && (
           <p className="text-green-400 font-bold" role="status">تم التحديث. البرنامج هيقفل ويفتح لوحده خلال ثواني.</p>
         )}
+      </div>
       </div>
       </div>
     </div>
