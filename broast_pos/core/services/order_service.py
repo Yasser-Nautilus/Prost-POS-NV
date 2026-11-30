@@ -24,7 +24,7 @@ from broast_pos.core.models.order import (
     PaymentMethod,
 )
 from broast_pos.core.policies.discount import compute_discount, rescale_discount
-from broast_pos.core.policies.input_values import unit_count
+from broast_pos.core.policies.input_values import MAX_TIP_EGP, money_field, unit_count
 from broast_pos.core.services.audit_service import AuditService
 from broast_pos.data.repositories.audit_repository import AuditRepository
 from broast_pos.data.repositories.order_repository import OrderRepository
@@ -508,8 +508,7 @@ class OrderService:
                 "الطلب مدفوع بالفعل — لا يمكن إعادة المعالجة بمبلغ مختلف"
             )
 
-        if tip_amount < 0:
-            raise ValueError("الإكرامية لا يمكن أن تكون سالبة")
+        tip_amount = money_field(tip_amount, field_name="الإكرامية", max_egp=MAX_TIP_EGP)
 
         # Item 8: the online-payment fee depends on the method chosen now, so
         # fix the method first and recompute the bill (fee goes into total).
