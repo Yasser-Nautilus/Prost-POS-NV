@@ -71,6 +71,22 @@ class PrinterManager:
         self._printers: dict[str, EscPosPrinter] = {}
         self._kitchen_lock = threading.Lock()
 
+    def _cashier_printer(self, cashier_slot: int) -> EscPosPrinter | None:
+        """Printer for a cashier slot; a slot without its own entry uses cashier_1.
+
+        Single-printer shops only configure cashier_1, yet receipts and driver
+        sheets can target slot 2: print them on the one printer (with a warning)
+        instead of failing the job.
+        """
+        key = _SLOT_MAP.get(cashier_slot, CASHIER_1)
+        printer = self._printers.get(key)
+        if printer is None and key != CASHIER_1:
+            logger.warning("Cashier printer [%s] not configured, using %s", key, CASHIER_1)
+            printer = self._printers.get(CASHIER_1)
+        if printer is None:
+            logger.error("Cashier printer [%s] not configured", key)
+        return printer
+
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
@@ -222,10 +238,8 @@ class PrinterManager:
         if PRINTER_SIMULATE:
             return self._simulate_print(f"receipt_slot{cashier_slot}", order)
 
-        key = _SLOT_MAP.get(cashier_slot, CASHIER_1)
-        printer = self._printers.get(key)
+        printer = self._cashier_printer(cashier_slot)
         if printer is None:
-            logger.error("Cashier printer [%s] not configured", key)
             return False
 
         try:
@@ -247,10 +261,8 @@ class PrinterManager:
                 "shift_summary", {"report": report, "shift_period": shift_period}
             )
 
-        key = _SLOT_MAP.get(cashier_slot, CASHIER_1)
-        printer = self._printers.get(key)
+        printer = self._cashier_printer(cashier_slot)
         if printer is None:
-            logger.error("Cashier printer [%s] not configured", key)
             return False
 
         try:
@@ -269,8 +281,7 @@ class PrinterManager:
         if PRINTER_SIMULATE:
             return self._simulate_print("shift_transfer", transfer)
 
-        key = _SLOT_MAP.get(cashier_slot, CASHIER_1)
-        printer = self._printers.get(key)
+        printer = self._cashier_printer(cashier_slot)
         if printer is None:
             return False
 
@@ -290,8 +301,7 @@ class PrinterManager:
         if PRINTER_SIMULATE:
             return self._simulate_print("driver_settlement", settlement)
 
-        key = _SLOT_MAP.get(cashier_slot, CASHIER_1)
-        printer = self._printers.get(key)
+        printer = self._cashier_printer(cashier_slot)
         if printer is None:
             return False
 
@@ -311,8 +321,7 @@ class PrinterManager:
         if PRINTER_SIMULATE:
             return self._simulate_print("driver_day_sheet", sheet)
 
-        key = _SLOT_MAP.get(cashier_slot, CASHIER_1)
-        printer = self._printers.get(key)
+        printer = self._cashier_printer(cashier_slot)
         if printer is None:
             return False
 
@@ -332,8 +341,7 @@ class PrinterManager:
         if PRINTER_SIMULATE:
             return self._simulate_print("driver_summary", summary)
 
-        key = _SLOT_MAP.get(cashier_slot, CASHIER_1)
-        printer = self._printers.get(key)
+        printer = self._cashier_printer(cashier_slot)
         if printer is None:
             return False
 
