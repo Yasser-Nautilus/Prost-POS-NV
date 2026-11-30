@@ -167,3 +167,7 @@ Based on file names, the test suite covers:
 ## Update 2026-11-30 (Batch 11)
 
 - New `tests/test_batch11_features.py` (14 cases): new buttons, top items, pending by type, drivers, compare and past days, alerts (no replay, fire once, limits off, limit change, flaky send), close summary to allowed IDs only, read-only connection, threshold parsing, admin-only alert limits.
+
+## Update 2026-11-30 (Batch 12)
+
+- New `tests/test_batch12_features.py` (6 cases): closed-days list with tab names, re-sync calls `sync_day` for a closed day, skipped result is returned, a fake Sheets client receives the writes for the new sheet ID, open/unknown/bad day refused, admin-only.
