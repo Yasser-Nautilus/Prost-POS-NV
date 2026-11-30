@@ -176,6 +176,6 @@ class TestL8AuditLogAppendOnly:
 
         initialise_database(db)
 
-        assert db.fetch_one("SELECT version FROM schema_version")["version"] == 20
+        assert db.fetch_one("SELECT version FROM schema_version")["version"] == 21
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             db.execute("DELETE FROM audit_log WHERE id=1")
