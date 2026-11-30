@@ -158,3 +158,14 @@ Loads printer configuration from `printers.json`.
 - `printer_manager.py`: builds the shared devices in `initialise()`, every print job holds the device's job lock so a kitchen ticket and a receipt never interleave. New `refresh_status()` retries printers that are not connected.
 - Needs `pip install -r requirements.txt` once on each machine (arabic-reshaper, python-bidi, Pillow). The in-app updater does not install Python packages.
 - Tests: `tests/test_batch15_arabic_printing.py`.
+
+---
+
+## Update 2026-11-30 (Batch 16, compact tickets and slot fallback)
+
+- Every printout now uses one compact layout: one font size, one row per line, thin single rules instead of stacked `====`/`----` lines, Arabic right-to-left on the right, English centred or on the left, and no scissors glyph (it printed as `?`). Covers the 4 customer receipts (driver slip included), kitchen ticket, amendment ticket, sales report, shift transfer, driver settlement, driver summary and driver day sheet.
+- `arabic_raster.py`: `render_columns()` (fixed-column or left/centre/right row, shrinks the font instead of wrapping, optional dark bar) and `render_rule()`. Base size 30 px, text direction follows the first letter, so Arabic lines read right-to-left.
+- `escpos_printer.py`: `print_columns()` and `print_rule()`. They return False when the rendering libraries are missing, like Arabic lines.
+- `receipt_templates.py`: shared `_print_receipt()`; the order number is the first big line of every receipt and driver slip; times are 12-hour AM/PM; kitchen rows are item and quantity (large, bold) one row per item; `CUT_LINE` is plain dashes. The sales report prints Arabic order type names, payments by method and the expenses block.
+- `printer_manager.py`: `_cashier_printer()`. A slot whose printer is not in `printers.json` (slot 2 on a one-printer shop) now prints on `cashier_1` and logs a warning. With no cashier printer at all it still fails and logs an error.
+- Tests: `tests/test_batch16_ticket_redesign.py`.

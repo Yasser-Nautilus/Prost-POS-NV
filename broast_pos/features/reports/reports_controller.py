@@ -353,6 +353,8 @@ class ReportsController:
                 "shift_id": shift_id,
                 "breakdown": sales.get("breakdown", []),
                 "grand_total": sales.get("grand_total", {"count": 0, "revenue": 0.0}),
+                "payments": (summary.get("payment_breakdown") or {}).get("payments", []),
+                "expenses": self._printable_expenses(summary, shift_id, sales.get("date")),
             }
 
             # Build shift period for header (shift reports only) — the template
@@ -400,6 +402,27 @@ class ReportsController:
         except Exception as exc:
             logger.error("Daily summary print failed: %s", exc)
             return False
+
+    def _printable_expenses(self, summary: dict[str, Any], shift_id: int | None,
+                            report_date: str | None) -> dict[str, Any] | None:
+        """Cashier expenses of the printed scope, None when they cannot be read.
+
+        Same rule as the Google Sheet: delivery-fee payouts are driver
+        settlements, not expenses, so ``delivery_fees`` rows are left out.
+        """
+        try:
+            if shift_id is not None:
+                rows = self._financial_svc.get_expenses(shift_id)
+            else:
+                rows = self._report_svc._financial.get_expenses_for_date(report_date or "")
+            items = [
+                {"description": r.description or r.category, "amount": r.amount}
+                for r in rows if r.category != "delivery_fees"
+            ]
+            return {"items": items, "total": round(sum(i["amount"] for i in items), 2)}
+        except Exception:
+            logger.warning("Loading expenses for the summary print failed", exc_info=True)
+            return None
 
     @staticmethod
     def _split_date_time(timestamp: str) -> tuple[str, str]:
@@ -555,4 +578,3 @@ class ReportsController:
         except Exception as exc:
             logger.error("Failed to get active shift ID: %s", exc)
             raise ValueError(f"تعذر تحديد الوردية الحالية: {exc}") from exc
-

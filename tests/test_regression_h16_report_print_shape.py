@@ -129,6 +129,11 @@ class TestH16ReportPrintShape:
             arabic_raster, "render_text_image",
             lambda text, *a, **k: (drawn.append(text), real_render(text, *a, **k))[1],
         )
+        real_columns = arabic_raster.render_columns
+        monkeypatch.setattr(
+            arabic_raster, "render_columns",
+            lambda cells, *a, **k: (drawn.extend(c[0] for c in cells), real_columns(cells, *a, **k))[1],
+        )
         db = _fresh_db()
         printer = _real_dummy_printer()
         controller = _build_controller(db, printer)
@@ -146,8 +151,8 @@ class TestH16ReportPrintShape:
 
         # H16 regression: previously the period lines were blank because the
         # template looked for from_time/from_date, not opened_at/closed_at.
-        assert "08:00" in output, f"Expected the shift's opening time in the period header:\n{output}"
-        assert "20:30" in output, f"Expected the shift's closing time in the period header:\n{output}"
+        assert "08:00 AM" in output, f"Expected the shift's opening time in the period header:\n{output}"
+        assert "08:30 PM" in output, f"Expected the shift's closing time in the period header:\n{output}"
 
     def test_grand_total_matches_the_single_order(self):
         db = _fresh_db()

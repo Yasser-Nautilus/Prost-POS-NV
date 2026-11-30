@@ -103,9 +103,9 @@ def test_historical_day_print_carries_requested_period_and_separate_print_time(e
         assert print_daily_sales_report(paper, payload, period)
     lines = [line["text"] for line in paper.lines]
     assert "Report date: 2026-03-11" in lines
-    assert "Printed: 2026-11-23 03:27" in lines
-    assert any("00:00 2026-03-11" in line for line in lines)
-    assert any("23:59:59" in line for line in lines)
+    assert "Printed: 2026-11-23  03:27 AM" in lines
+    assert any("2026-03-11  12:00 AM" in line for line in lines)
+    assert any("11:59 PM" in line for line in lines)
     fin.mark_summary_printed.assert_not_called()
     directory = os.environ.get("POS_UI_EVIDENCE_DIR")
     if directory:
@@ -124,4 +124,4 @@ def test_shift_print_retains_cross_midnight_real_period(env):
     paper = Paper()
     with patch("broast_pos.infrastructure.printing.receipt_templates.datetime", PrintClock):
         assert print_daily_sales_report(paper, payload, period)
-    assert "Shift: 1" in [line["text"] for line in paper.lines]
+    assert any("Shift: 1" in line["text"] for line in paper.lines)

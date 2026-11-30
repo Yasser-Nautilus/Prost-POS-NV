@@ -118,11 +118,12 @@ def test_driver_slip_reads_like_invoice_without_paid_or_change(qapp):
     text = "\n".join(rec.lines)
     assert "Paid:" not in text and "Change:" not in text
     assert sent["customer_name"] in text
-    assert rec.lines.index("Total") < text.count("\n", 0, text.index("Delivery Fee"))
+    total_at = max(i for i, line in enumerate(rec.lines) if line.startswith("Total "))
+    assert total_at < text.count("\n", 0, text.index("Delivery Fee"))
     # A normal paid delivery receipt is unchanged.
     normal = _Recorder()
     print_customer_receipt(normal, {**sent, "driver_slip": False})
     ntext = "\n".join(normal.lines)
     assert "Paid:" in ntext and "Change:" in ntext
-    assert ntext.index("Delivery Fee") < ntext.index("\nTotal\n")
+    assert ntext.index("Delivery Fee") < ntext.rindex("\nTotal ")
     print("\n".join(rec.lines))

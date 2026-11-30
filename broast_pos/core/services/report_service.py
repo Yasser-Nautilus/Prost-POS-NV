@@ -292,6 +292,16 @@ class ReportService:
             method = self._payment_bucket(order)
             if method is None:
                 continue
+            parts = self._payment_parts(order) if method != "unpaid" else []
+            if parts:
+                # Mixed payment: each method gets only the amount it took
+                # (same rule as the day report and the sheet).
+                for part in parts:
+                    entry = method_map.setdefault(
+                        part["method"], {"method": part["method"], "count": 0, "revenue": 0.0})
+                    entry["count"] += 1
+                    entry["revenue"] += part["amount"]
+                continue
             if method not in method_map:
                 method_map[method] = {"method": method, "count": 0, "revenue": 0.0}
             method_map[method]["count"] += 1

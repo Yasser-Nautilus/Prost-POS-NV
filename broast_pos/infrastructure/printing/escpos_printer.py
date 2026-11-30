@@ -257,6 +257,39 @@ class EscPosPrinter:
         with self._lock:
             return self._ensure_and_exec(_do)
 
+    def _print_image(self, image) -> bool:
+        def _do(p):
+            p.set(align="left")
+            p.image(image)
+
+        with self._lock:
+            return self._ensure_and_exec(_do)
+
+    def print_columns(self, cells, *, bold: bool = False, scale: float = 1.0,
+                      invert: bool = False) -> bool:
+        """Print one row of ``(text, width_fraction, align)`` cells as an image.
+
+        One font size for every ticket row, Arabic shaped right-to-left, and
+        never wrapped (a too-long row shrinks instead).
+        """
+        if not arabic_raster.RASTER_AVAILABLE:
+            logger.error("[%s] Row not printed: rendering libraries unavailable", self._entry.key)
+            return False
+        try:
+            image = arabic_raster.render_columns(
+                cells, self._entry.paper_dots, bold=bold, scale=scale, invert=invert,
+            )
+        except Exception as exc:
+            logger.error("[%s] Row render failed: %s", self._entry.key, exc)
+            return False
+        return self._print_image(image)
+
+    def print_rule(self) -> bool:
+        """Print one thin separator line across the paper."""
+        if not arabic_raster.RASTER_AVAILABLE:
+            return self.print_line("-", 32)
+        return self._print_image(arabic_raster.render_rule(self._entry.paper_dots))
+
     def print_line(self, char: str = "-", width: int = 32) -> bool:
         """Print a separator line."""
         return self.print_text(char * width, align="center")
