@@ -73,7 +73,7 @@ class TestSchemaVersion:
     def test_fresh_install_is_latest(self):
         db = _fresh_db()
         v = db.fetch_one("SELECT version FROM schema_version LIMIT 1")["version"]
-        assert v == LATEST_VERSION == 20
+        assert v == LATEST_VERSION == 21
 
     def test_tables_exist(self):
         db = _fresh_db()
@@ -466,7 +466,7 @@ class TestModels:
         expected = {
             "OPENING_FLOAT","HANDOVER_IN","HANDOVER_OUT","SALE_CASH","TIP_CASH",
             "DRIVER_REMITTANCE","DRIVER_FEE_PAYOUT","EXPENSE",
-            "CASH_DROP","REVERSAL","ADJUSTMENT",
+            "CASH_DROP","REVERSAL","ADJUSTMENT","REFUND",
         }
         actual = {e.value for e in LedgerEntryType}
         assert expected == actual

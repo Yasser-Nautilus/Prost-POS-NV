@@ -770,6 +770,24 @@ class OrderController:
     # 6. Cancel Order
     # ------------------------------------------------------------------
 
+    def refund_order(
+        self,
+        order_id: int,
+        manager_pin: str | None = None,
+    ) -> tuple[bool, str]:
+        """Refund a fully paid, completed order (requires manager PIN).
+
+        Returns:
+            (success, message)
+        """
+        try:
+            current = self._auth_svc.get_current_user() if self._auth_svc else None
+            user_id = current.id if current else None
+            self._order_svc.refund_order(order_id, manager_pin, user_id=user_id)
+        except Exception as exc:
+            return False, str(exc)
+        return True, "تم استرداد الطلب"
+
     def cancel_order(
         self,
         order_id: int,

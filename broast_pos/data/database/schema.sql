@@ -173,6 +173,10 @@ CREATE TABLE IF NOT EXISTS orders (
     cancel_reason     TEXT,
     cancelled_at      TEXT,
 
+    -- Refund (N9/N14)
+    is_refunded       INTEGER NOT NULL DEFAULT 0 CHECK (is_refunded IN (0, 1)),
+    refunded_at       TEXT,
+
     -- Timestamps
     created_at        TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
     updated_at        TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
@@ -460,7 +464,7 @@ CREATE TABLE IF NOT EXISTS cash_ledger (
     entry_type        TEXT NOT NULL CHECK (entry_type IN (
         'OPENING_FLOAT','HANDOVER_IN','HANDOVER_OUT','SALE_CASH','TIP_CASH',
         'DRIVER_REMITTANCE','DRIVER_FEE_PAYOUT','EXPENSE',
-        'CASH_DROP','REVERSAL','ADJUSTMENT'
+        'CASH_DROP','REVERSAL','ADJUSTMENT','REFUND'
     )),
     amount_pt         INTEGER NOT NULL,   -- signed piasters: + into drawer, − out
     order_id          INTEGER REFERENCES orders(id),

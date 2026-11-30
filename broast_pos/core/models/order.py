@@ -149,6 +149,10 @@ class Order:
     cancel_reason: str | None = None
     cancelled_at: str | None = None
 
+    # Refund (N9/N14)
+    is_refunded: bool = False
+    refunded_at: str | None = None
+
     # Timestamps
     created_at: str | None = None
     updated_at: str | None = None

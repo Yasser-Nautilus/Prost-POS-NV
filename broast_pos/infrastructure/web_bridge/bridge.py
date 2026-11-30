@@ -1221,6 +1221,7 @@ class POSBridge(QObject):
                             "park_order", "resume_parked_order", "get_parked_orders",
                             "confirm_order", "complete_payment", "complete_payment_split", "get_table_state",
                             "get_active_orders", "get_active_by_type", "get_order_history", "cancel_order",
+                            "refund_order",
                             "apply_discount", "reprint_receipt",
                             "load_order", "load_order_by_table", "save_amendment"):
                 if not self._order_ctrl:
@@ -1498,6 +1499,14 @@ class POSBridge(QObject):
                 order_id=payload.get("order_id"),
                 manager_pin=payload.get("manager_pin"),
                 reason=payload.get("reason", "")
+            )
+            if ok:
+                return json.dumps({"success": True, "message": msg})
+            return json.dumps({"success": False, "message": msg, "error": msg})
+        elif action == "refund_order":
+            ok, msg = ctrl.refund_order(
+                order_id=payload.get("order_id"),
+                manager_pin=payload.get("manager_pin"),
             )
             if ok:
                 return json.dumps({"success": True, "message": msg})
