@@ -173,3 +173,4 @@ Based on file names, the test suite covers:
 - New `tests/test_batch12_features.py` (13 cases with item 12): closed-days list with tab names, re-sync calls `sync_day` for a closed day, skipped result is returned, a fake Sheets client receives the writes for the new sheet ID, open/unknown/bad day refused, admin-only.
 - Same file, item 12 (7 more cases): a button press edits the same message, "not modified" ignored, edit failure falls back to a new message, day picker keeps its buttons, alerts/close summary are new messages with a menu button, the menu button opens a new menu, strangers still ignored.
 - Same file: a new menu message deletes the previous menu message, and a failed delete is ignored.
+- test_batch12_features.py: +2 tests for `SystemUpdater.relaunch` (refused before a finished update; same Python and folder).

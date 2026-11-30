@@ -28,6 +28,13 @@ export function SettingsView() {
         const st = await bridge.call<UpdateStatus>("get_system_update_status");
         setUpdate(st);
         if (st.state !== "running") stopPoll();
+        if (st.state === "done" && st.needs_restart) {
+          // Batch 12: relaunch by itself after a finished update.
+          setTimeout(() => {
+            bridge.call("restart_app").catch((e: any) =>
+              setUpdateErr(e?.message || "تعذر إعادة التشغيل. اقفل البرنامج وافتحه يدويًا"));
+          }, 2000);
+        }
       } catch (e: any) {
         setUpdateErr(e?.message || "تعذر قراءة حالة التحديث");
         stopPoll();
@@ -130,10 +137,12 @@ export function SettingsView() {
 
   return (
     <div className="h-full overflow-y-auto" dir="rtl" data-testid="settings-scroll">
-    <div className="p-6 pb-16 max-w-xl mx-auto">
+    <div className="p-6 pb-16 max-w-6xl mx-auto">
       <h1 className="text-2xl font-extrabold flex items-center gap-2 mb-6">
         <Settings size={26} /> الإعدادات
       </h1>
+      <div className="grid gap-6 lg:grid-cols-2 items-start" data-testid="settings-grid">
+      <div className="flex flex-col gap-6">
       {loading ? (
         <Loader2 className="animate-spin" />
       ) : (
@@ -168,9 +177,43 @@ export function SettingsView() {
         </form>
       )}
 
+      <div className="bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3" aria-label="الشيت">
+        <h2 className="font-bold text-lg flex items-center gap-2"><RefreshCw size={20} /> مزامنة الشيت</h2>
+        <p className="text-sm text-gray-400">
+          الشيت بيتحدث لوحده وقت قفل اليوم ومن غير إعادة محاولة. لو فشل أو اتغير الشيت، اختار اليوم وأعد المزامنة (بتكتب في نفس الخانات).
+        </p>
+        {daysErr && <p className="text-red-400" role="alert">{daysErr}</p>}
+        {days.length === 0 && !daysErr && <p className="text-sm text-gray-400">مفيش أيام مقفولة لسه.</p>}
+        <ul className="space-y-2">
+          {days.map((d) => {
+            const r = syncRes[d.id];
+            return (
+              <li key={d.id} className="rounded-xl border border-brand-border/60 p-3" data-testid={`closed-day-${d.id}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold">{d.date} <span className="text-sm text-gray-400" dir="ltr">({d.tab})</span></span>
+                  <button
+                    type="button"
+                    disabled={r === "busy"}
+                    onClick={() => void resync(d.id)}
+                    className="min-h-12 px-4 rounded-xl bg-brand-red text-white font-bold flex items-center gap-2 disabled:opacity-50"
+                  >
+                    {r === "busy" ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />} إعادة مزامنة الشيت
+                  </button>
+                </div>
+                {r && r !== "busy" && (
+                  <p className={`mt-2 text-sm font-bold ${r.status === "ok" ? "text-green-400" : r.status === "skipped" ? "text-yellow-400" : "text-red-400"}`} role="status">{r.message}</p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      </div>
+
+      <div className="flex flex-col gap-6">
       <form
         onSubmit={(e) => { e.preventDefault(); void saveTg(); }}
-        className="mt-6 bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3"
+        className="bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3"
         aria-label="بوت تيليجرام للمالك"
       >
         <h2 className="font-bold text-lg">بوت تيليجرام للمالك</h2>
@@ -235,42 +278,10 @@ export function SettingsView() {
         {tgMsg && <p className={tgMsg.ok ? "text-green-400" : "text-red-400"} role="status">{tgMsg.text}</p>}
       </form>
 
-      <div className="mt-6 bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3" aria-label="الشيت">
-        <h2 className="font-bold text-lg flex items-center gap-2"><RefreshCw size={20} /> مزامنة الشيت</h2>
-        <p className="text-sm text-gray-400">
-          الشيت بيتحدث لوحده وقت قفل اليوم ومن غير إعادة محاولة. لو فشل أو اتغير الشيت، اختار اليوم وأعد المزامنة (بتكتب في نفس الخانات).
-        </p>
-        {daysErr && <p className="text-red-400" role="alert">{daysErr}</p>}
-        {days.length === 0 && !daysErr && <p className="text-sm text-gray-400">مفيش أيام مقفولة لسه.</p>}
-        <ul className="space-y-2">
-          {days.map((d) => {
-            const r = syncRes[d.id];
-            return (
-              <li key={d.id} className="rounded-xl border border-brand-border/60 p-3" data-testid={`closed-day-${d.id}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold">{d.date} <span className="text-sm text-gray-400" dir="ltr">({d.tab})</span></span>
-                  <button
-                    type="button"
-                    disabled={r === "busy"}
-                    onClick={() => void resync(d.id)}
-                    className="min-h-12 px-4 rounded-xl bg-brand-red text-white font-bold flex items-center gap-2 disabled:opacity-50"
-                  >
-                    {r === "busy" ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />} إعادة مزامنة الشيت
-                  </button>
-                </div>
-                {r && r !== "busy" && (
-                  <p className={`mt-2 text-sm font-bold ${r.status === "ok" ? "text-green-400" : r.status === "skipped" ? "text-yellow-400" : "text-red-400"}`} role="status">{r.message}</p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-
-      <div className="mt-6 bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3">
+      <div className="bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3">
         <h2 className="font-bold text-lg flex items-center gap-2"><RefreshCw size={20} /> تحديث النظام</h2>
         <p className="text-sm text-gray-400">
-          بياخد نسخة احتياطية من الداتا بيز، يسحب آخر تحديث، ويبني الواجهة. بعدها لازم تقفل البرنامج وتفتحه من جديد.
+          بياخد نسخة احتياطية من الداتا بيز، يسحب آخر تحديث، ويبني الواجهة. بعدها البرنامج بيقفل ويفتح لوحده.
         </p>
         {!confirmUpdate ? (
           <button
@@ -301,8 +312,10 @@ export function SettingsView() {
         )}
         {update?.state === "error" && <p className="text-red-400 font-bold" role="alert">فشل التحديث: {update.error}</p>}
         {update?.needs_restart && (
-          <p className="text-green-400 font-bold" role="status">تم التحديث. اقفل البرنامج وافتحه من جديد عشان التحديث يشتغل.</p>
+          <p className="text-green-400 font-bold" role="status">تم التحديث. البرنامج هيقفل ويفتح لوحده خلال ثواني.</p>
         )}
+      </div>
+      </div>
       </div>
     </div>
     </div>
