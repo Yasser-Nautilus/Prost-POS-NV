@@ -250,3 +250,4 @@ The bridge exposes actions for all implemented features:
 - Batch 10, item 11: SettingsView scrolls (root `h-full overflow-y-auto`, since `<main>` is overflow-hidden) and has a titled "الصالة" section next to the bot and update sections.
 - Batch 11: Settings bot card has two admin fields, discount alert limit and expense alert limit (EGP, empty or 0 = off).
 - Batch 12: Settings has a "مزامنة الشيت" section (closed days + "إعادة مزامنة الشيت" per day); the day-close report shows the sheet status "skipped" in yellow.
+- Batch 12 (Settings): sections sit in a 2-column grid on wide screens (`lg:grid-cols-2`, container `max-w-6xl`) and one column on phone; content unchanged. After a finished update the page calls `restart_app` after 2 s and the message says the app will close and reopen by itself.
