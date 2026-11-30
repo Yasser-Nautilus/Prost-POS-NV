@@ -119,7 +119,16 @@ class TestH16ReportPrintShape:
     print_daily_sales_report template, and a real EscPosPrinter (dummy
     transport) — not a hand-rolled test double standing in for any of them."""
 
-    def test_single_order_report_shows_correct_count_total_and_period(self):
+    def test_single_order_report_shows_correct_count_total_and_period(self, monkeypatch):
+        # Batch 15: lines containing Arabic are printed as images, so their
+        # text is recorded here before drawing instead of read from the bytes.
+        from broast_pos.infrastructure.printing import arabic_raster
+        drawn: list[str] = []
+        real_render = arabic_raster.render_text_image
+        monkeypatch.setattr(
+            arabic_raster, "render_text_image",
+            lambda text, *a, **k: (drawn.append(text), real_render(text, *a, **k))[1],
+        )
         db = _fresh_db()
         printer = _real_dummy_printer()
         controller = _build_controller(db, printer)
@@ -127,7 +136,7 @@ class TestH16ReportPrintShape:
         result = controller.print_daily_summary(shift_id=1, cashier_slot=1)
 
         assert result is True, "Print must succeed with a real order and a real printer"
-        output = _captured_text(printer)
+        output = _captured_text(printer) + "\n" + "\n".join(drawn)
 
         # H16 regression: previously this showed "0" orders and "0.00" EGP
         # because breakdown/grand_total were read from the wrong nesting level.
