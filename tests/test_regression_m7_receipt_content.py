@@ -59,7 +59,7 @@ class TestEveryCustomerReceiptShowsDateTimeAndUniqueNumber:
         order = _order_with(invoice_no=7)
         assert fn(p, order)
         assert any("Order NO: 20261126-0007" in c for c in p.calls)
-        assert any("2026-11-26 13:45:00" in c for c in p.calls)
+        assert any("2026-11-26  01:45 PM" in c for c in p.calls)
 
     def test_missing_timestamp_still_prints_without_crashing(self, fn):
         p = _FakePrinter()
