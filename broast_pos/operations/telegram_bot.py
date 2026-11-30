@@ -117,7 +117,21 @@ def validate_threshold(raw: Any) -> float:
 
 
 def _egp(v: Any) -> str:
-    return f"{float(v or 0):,.2f} ج.م"
+    """Whole pounds with thousands separators, e.g. 12,450 ج.م (batch 14)."""
+    x = float(v or 0)
+    n = int(abs(x) + 0.5)
+    return f"{'-' if x < 0 and n else ''}{n:,} ج.م"
+
+
+def _dt(raw: Any, with_time: bool = True) -> str:
+    """'2026-11-29 09:00:00' -> '29/11/2026 09:00' (date only when with_time is False)."""
+    s = str(raw or "").strip()
+    if len(s) < 10 or s[4] != "-" or s[7] != "-":
+        return s or "—"
+    out = f"{s[8:10]}/{s[5:7]}/{s[0:4]}"
+    if with_time and len(s) >= 16 and s[10] in " T":
+        out += f" {s[11:16]}"
+    return out
 
 
 class OwnerReports:
@@ -145,8 +159,8 @@ class OwnerReports:
         if day is None:
             return "مفيش يوم عمل متسجل لسه."
         if active:
-            return f"🟢 الوردية مفتوحة\nفتحت: {day['opened_at']}"
-        return f"🔴 الوردية مقفولة\nآخر يوم: فتح {day['opened_at']}\nقفل: {day['closed_at'] or '—'}"
+            return f"🟢 الوردية مفتوحة\nفتحت: {_dt(day['opened_at'])}"
+        return f"🔴 الوردية مقفولة\nآخر يوم: فتح {_dt(day['opened_at'])}\nقفل: {_dt(day['closed_at'])}"
 
     def current_cashier(self) -> str:
         day, active = self._day()
@@ -160,7 +174,7 @@ class OwnerReports:
             return "اليوم مفتوح بس مفيش كاشير فاتح جلسة دلوقتي."
         lines = ["👤 الكاشير الحالي:"]
         for r in rows:
-            lines.append(f"• {r['name']} ({r['station']}) من {r['opened_at']}")
+            lines.append(f"• {r['name']} ({r['station']}) من {_dt(r['opened_at'])}")
         return "\n".join(lines)
 
     def sales(self) -> str:
@@ -179,8 +193,15 @@ class OwnerReports:
             "WHERE shift_id = ? AND status != 'cancelled' AND is_paid = 1 "
             "GROUP BY payment_method ORDER BY t DESC", (day["id"],))
         lines = [head, f"إجمالي المدفوع: {_egp(paid['t'])} ({paid['n']} أوردر)"]
+        online = self._online(day["id"])
+        shown_online = False
         for r in by_method:
-            lines.append(f"  - {METHOD_AR.get(r['m'], r['m'] or 'غير محدد')}: {_egp(r['t'])} ({r['n']})")
+            amount = r["t"]
+            if r["m"] == "online":
+                amount, shown_online = online, True
+            lines.append(f"  - {METHOD_AR.get(r['m'], r['m'] or 'غير محدد')}: {_egp(amount)} ({r['n']})")
+        if online and not shown_online:
+            lines.append(f"  - أونلاين (جزء من دفع مقسم): {_egp(online)}")
         if unpaid["n"]:
             lines.append(f"لسه ماتدفعش: {_egp(unpaid['t'])} ({unpaid['n']} أوردر)")
         return "\n".join(lines)
@@ -191,7 +212,7 @@ class OwnerReports:
             return "مفيش مصروفات."
         rows = self._all(
             "SELECT amount, description, category FROM cash_transactions "
-            "WHERE shift_id = ? ORDER BY id", (day["id"],))
+            "WHERE shift_id = ? AND category != 'delivery_fees' ORDER BY id", (day["id"],))
         head = "🧾 مصروفات اليوم" if active else "🧾 مصروفات آخر يوم (مقفول)"
         if not rows:
             return head + "\nمفيش مصروفات متسجلة."
@@ -206,21 +227,32 @@ class OwnerReports:
     # -- batch 11 ------------------------------------------------------
     @staticmethod
     def _label(day) -> str:
-        return (day["business_date"] or (day["opened_at"] or "")[:10]) or f"#{day['id']}"
+        raw = day["business_date"] or (day["opened_at"] or "")[:10]
+        return _dt(raw, False) if raw else f"#{day['id']}"
+
+    def _online(self, day_id: int) -> float:
+        """Online total, same definition as the sheet: online-paid orders plus the
+        online part of mixed payments (batch 14)."""
+        whole = self._one(
+            "SELECT COALESCE(SUM(total),0) AS t FROM orders WHERE shift_id = ? "
+            "AND status != 'cancelled' AND is_paid = 1 AND payment_method = 'online'", (day_id,))
+        split = self._one(
+            "SELECT COALESCE(SUM(p.amount),0) AS t FROM order_payments p "
+            "JOIN orders o ON o.id = p.order_id WHERE o.shift_id = ? "
+            "AND o.status != 'cancelled' AND o.is_paid = 1 AND p.method = 'online'", (day_id,))
+        return float(whole["t"]) + float(split["t"])
 
     def _totals(self, day_id: int) -> dict:
         paid = self._one(
             "SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS t FROM orders "
             "WHERE shift_id = ? AND status != 'cancelled' AND is_paid = 1", (day_id,))
-        online = self._one(
-            "SELECT COALESCE(SUM(total),0) AS t FROM orders WHERE shift_id = ? "
-            "AND status != 'cancelled' AND is_paid = 1 AND payment_method = 'online'", (day_id,))
+        online = {"t": self._online(day_id)}
         cash = self._one(
             "SELECT COALESCE(SUM(total),0) AS t FROM orders WHERE shift_id = ? "
             "AND status != 'cancelled' AND is_paid = 1 AND payment_method = 'cash'", (day_id,))
         exp = self._one(
-            "SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS t FROM cash_transactions WHERE shift_id = ?",
-            (day_id,))
+            "SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS t FROM cash_transactions "
+            "WHERE shift_id = ? AND category != 'delivery_fees'", (day_id,))
         canc = self._one("SELECT COUNT(*) AS n FROM orders WHERE shift_id = ? AND status = 'cancelled'", (day_id,))
         return {"paid_n": paid["n"], "paid": paid["t"], "online": online["t"], "cash": cash["t"],
                 "exp_n": exp["n"], "exp": exp["t"], "cancelled": canc["n"]}
