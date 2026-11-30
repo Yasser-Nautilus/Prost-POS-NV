@@ -12,6 +12,7 @@ Routing:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import threading
@@ -24,7 +25,11 @@ from broast_pos.config.config import (
     PRINTER_SIMULATE_OUTPUT_DIR,
     is_production,
 )
-from broast_pos.infrastructure.printing.escpos_printer import EscPosPrinter
+from broast_pos.infrastructure.printing.escpos_printer import (
+    EscPosPrinter,
+    PrinterDevice,
+    device_key,
+)
 from broast_pos.infrastructure.printing.printer_config import (
     load_printer_config,
 )
@@ -50,6 +55,11 @@ CASHIER_2 = "cashier_2"
 _SLOT_MAP = {1: CASHIER_1, 2: CASHIER_2}
 
 
+def _job(printer):
+    """Whole-ticket lock of the printer's physical device (no-op for test fakes)."""
+    return getattr(printer, "job_lock", None) or contextlib.nullcontext()
+
+
 class PrinterManager:
     """Central print routing — initialised once at app startup.
 
@@ -71,8 +81,12 @@ class PrinterManager:
         Call once at app startup.
         """
         config = load_printer_config()
+        devices: dict[tuple, PrinterDevice] = {}
         for key, entry in config.items():
-            printer = EscPosPrinter(entry)
+            # Roles pointing at the same physical device share one connection.
+            dkey = device_key(entry)
+            device = devices.setdefault(dkey, PrinterDevice()) if dkey else None
+            printer = EscPosPrinter(entry, device)
             connected = printer.connect()
             self._printers[key] = printer
             if connected:
@@ -106,6 +120,17 @@ class PrinterManager:
         readiness instead of only discovering it on the first failed print.
         """
         return {key: printer.is_connected for key, printer in self._printers.items()}
+
+    def refresh_status(self) -> dict[str, bool]:
+        """Retry every printer that is not connected, then report readiness.
+
+        Used by the Settings "check" button so a printer that was plugged
+        in after startup shows as ready without restarting the app.
+        """
+        for printer in self._printers.values():
+            if not printer.is_connected:
+                printer.connect()
+        return self.get_status()
 
     # ------------------------------------------------------------------
     # Simulate mode
@@ -155,7 +180,7 @@ class PrinterManager:
             logger.error("Kitchen printer not configured")
             return False
 
-        with self._kitchen_lock:
+        with self._kitchen_lock, _job(printer):
             try:
                 return print_kitchen_ticket(printer, order)
             except Exception as exc:
@@ -176,7 +201,7 @@ class PrinterManager:
             logger.error("Kitchen printer not configured")
             return False
 
-        with self._kitchen_lock:
+        with self._kitchen_lock, _job(printer):
             try:
                 return print_amendment_ticket(printer, order, changes)
             except Exception as exc:
@@ -204,7 +229,8 @@ class PrinterManager:
             return False
 
         try:
-            return print_customer_receipt(printer, order)
+            with _job(printer):
+                return print_customer_receipt(printer, order)
         except Exception as exc:
             logger.error("Receipt print failed (slot %d): %s", cashier_slot, exc)
             return False
@@ -228,7 +254,8 @@ class PrinterManager:
             return False
 
         try:
-            return print_daily_sales_report(printer, report, shift_period)
+            with _job(printer):
+                return print_daily_sales_report(printer, report, shift_period)
         except Exception as exc:
             logger.error("Shift summary print failed: %s", exc)
             return False
@@ -248,7 +275,8 @@ class PrinterManager:
             return False
 
         try:
-            return print_shift_transfer_report(printer, transfer)
+            with _job(printer):
+                return print_shift_transfer_report(printer, transfer)
         except Exception as exc:
             logger.error("Shift transfer print failed: %s", exc)
             return False
@@ -268,7 +296,8 @@ class PrinterManager:
             return False
 
         try:
-            return print_driver_settlement(printer, settlement)
+            with _job(printer):
+                return print_driver_settlement(printer, settlement)
         except Exception as exc:
             logger.error("Driver settlement print failed: %s", exc)
             return False
@@ -288,7 +317,8 @@ class PrinterManager:
             return False
 
         try:
-            return print_driver_day_sheet(printer, sheet)
+            with _job(printer):
+                return print_driver_day_sheet(printer, sheet)
         except Exception as exc:
             logger.error("Driver day sheet print failed: %s", exc)
             return False
@@ -308,7 +338,8 @@ class PrinterManager:
             return False
 
         try:
-            return print_driver_summary(printer, summary)
+            with _job(printer):
+                return print_driver_summary(printer, summary)
         except Exception as exc:
             logger.error("Driver summary print failed: %s", exc)
             return False
