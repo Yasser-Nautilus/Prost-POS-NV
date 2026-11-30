@@ -69,7 +69,7 @@ def _clone(source: str | Path, destination: str | Path, *, upgrade: bool) -> Pat
                 _validate(check)
             finally:
                 check.close()
-        with destination.open("rb") as handle:
+        with destination.open("r+b") as handle:
             os.fsync(handle.fileno())
         return destination
     except BaseException:

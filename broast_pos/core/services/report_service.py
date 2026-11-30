@@ -23,6 +23,17 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+_CSV_INJECTION_CHARS = frozenset("=+-@\t\r")
+
+
+def _sanitize_csv_cell(value: str) -> str:
+    """Prefix free-text cells that start with a spreadsheet formula trigger with
+    a single quote so they are treated as literal text by Excel / LibreOffice.
+    Only apply to free-text columns (names, reasons) — not numeric amounts."""
+    if value and value[0] in _CSV_INJECTION_CHARS:
+        return "'" + value
+    return value
+
 from broast_pos.data.repositories.delivery_repository import DeliveryRepository
 from broast_pos.data.repositories.financial_repository import FinancialRepository
 from broast_pos.data.repositories.order_repository import OrderRepository
@@ -509,8 +520,10 @@ class ReportService:
 
     SALES_CSV_HEADER = (
         "invoice_no", "order_type", "status", "table_no",
-        "subtotal", "discount_amount", "total", "payment_method",
-        "is_paid", "cancel_reason", "created_at", "paid_at", "cashier",
+        "subtotal", "discount_amount", "delivery_fee", "total",
+        "tip_amount", "amount_paid", "change_given",
+        "payment_method", "is_paid", "is_refunded", "refunded_at",
+        "customer_name", "cancel_reason", "created_at", "paid_at", "cashier",
     )
 
     def export_sales_csv(self, start_date: date, end_date: date) -> str:
@@ -533,12 +546,19 @@ class ReportService:
                 order.table_no or "",
                 f"{order.subtotal:.2f}",
                 f"{order.discount_amount:.2f}",
+                f"{order.delivery_fee:.2f}",
                 f"{order.total:.2f}",
+                f"{order.tip_amount:.2f}",
+                f"{order.amount_paid:.2f}",
+                f"{order.change_given:.2f}",
                 order.payment_method.value if order.payment_method else "",
                 order.is_paid,
-                order.cancel_reason or "",
+                order.is_refunded,
+                order.refunded_at or "",
+                _sanitize_csv_cell(order.customer_name or ""),
+                _sanitize_csv_cell(order.cancel_reason or ""),
                 order.created_at or "",
                 order.paid_at or "",
-                order.created_by_name,
+                _sanitize_csv_cell(order.created_by_name or ""),
             ])
         return buffer.getvalue()

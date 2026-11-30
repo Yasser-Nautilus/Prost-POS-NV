@@ -22,6 +22,31 @@ from broast_pos.features.reports.reports_controller import ReportsController
 
 logger = logging.getLogger(__name__)
 
+
+def _safe_error(e: Exception) -> str:
+    """Map an exception to a safe Arabic user-facing message.
+
+    ValueError messages come from the service layer and are already in Arabic;
+    they pass through unchanged. All other exception types are mapped to generic
+    Arabic messages so that raw English tracebacks or file-system paths never
+    reach the UI. The original exception is always logged by the caller."""
+    if isinstance(e, ValueError):
+        return str(e)
+    if isinstance(e, sqlite3.IntegrityError):
+        return "خطأ في سلامة البيانات"
+    if isinstance(e, sqlite3.OperationalError):
+        return "خطأ في قاعدة البيانات (قد تكون مشغولة)"
+    if isinstance(e, sqlite3.Error):
+        return "خطأ في قاعدة البيانات"
+    if isinstance(e, PermissionError):
+        return "غير مصرح بهذه العملية"
+    if isinstance(e, OSError):
+        return "خطأ في الملفات أو التخزين"
+    if isinstance(e, TypeError):
+        return "بيانات مدخلة غير صحيحة"
+    return "حدث خطأ غير متوقع، يرجى المحاولة مجددًا"
+
+
 # Actions that are allowed before login
 _PUBLIC_ACTIONS = frozenset({
     "login",
@@ -726,7 +751,8 @@ class POSBridge(QObject):
                         delivery_fee=float(payload.get("delivery_fee", 0)),
                     )
                 except (ValueError, TypeError) as e:
-                    return json.dumps({"success": False, "error": str(e)})
+                    logger.exception("zone_created validation error")
+                    return json.dumps({"success": False, "error": _safe_error(e)})
                 self._audit_event("zone_created", "zone", zone.id,
                                   after={"name": zone.name, "delivery_fee": zone.delivery_fee})
                 return json.dumps({"success": True, "data": self._zone_to_dict(zone)})
@@ -744,7 +770,8 @@ class POSBridge(QObject):
                         is_active=payload.get("is_active"),
                     )
                 except (ValueError, TypeError) as e:
-                    return json.dumps({"success": False, "error": str(e)})
+                    logger.exception("zone_updated validation error")
+                    return json.dumps({"success": False, "error": _safe_error(e)})
                 self._audit_event(
                     "zone_updated", "zone", zone.id,
                     before={"name": old.name, "delivery_fee": old.delivery_fee, "is_active": old.is_active} if old else None,
@@ -821,7 +848,8 @@ class POSBridge(QObject):
                             "bestsellers": self._reports_ctrl.get_yearly_bestsellers(year, 10),
                         }
                 except (ValueError, TypeError) as e:
-                    return json.dumps({"success": False, "error": str(e) or "بيانات غير صحيحة"})
+                    logger.exception("get_report_history type/value error")
+                    return json.dumps({"success": False, "error": _safe_error(e) or "بيانات غير صحيحة"})
                 return json.dumps({"success": True, "data": data})
 
             # ── Financial / Shift ─────────────────────────────────────────────
@@ -1052,16 +1080,27 @@ class POSBridge(QObject):
                 # and switch to manually.
                 if not self._current_user or self._current_user.role.value != "admin":
                     return json.dumps({"success": False, "error": "يتطلب صلاحيات مدير النظام"})
+                from pathlib import Path
+
+                from broast_pos.operations.auto_backup import BACKUP_DIR_NAME
                 from broast_pos.operations.recovery import restore
 
                 source = payload.get("source_path")
                 destination = payload.get("destination_path")
                 if not source or not destination:
                     return json.dumps({"success": False, "error": "المسار المصدر والهدف مطلوبان"})
+                db_path = Path(self._financial._financial._db.path)
+                backup_dir = (db_path.parent / BACKUP_DIR_NAME).resolve()
+                dest_resolved = Path(destination).expanduser().resolve()
+                try:
+                    dest_resolved.relative_to(backup_dir)
+                except ValueError:
+                    return json.dumps({"success": False, "error": "يجب أن يكون مسار الوجهة داخل مجلد النسخ الاحتياطية"})
                 try:
                     result = restore(source, destination)
                 except (OSError, ValueError, RuntimeError, sqlite3.Error) as e:
-                    return json.dumps({"success": False, "error": f"فشل الاستعادة: {e}"})
+                    logger.exception("restore_backup failed")
+                    return json.dumps({"success": False, "error": f"فشل الاستعادة: {_safe_error(e)}"})
                 return json.dumps({"success": True, "data": {"path": str(result)}})
 
             elif action == "restart_app":
