@@ -41,17 +41,21 @@ export const ShiftDialog: React.FC<ShiftDialogProps> = ({
   // Cashier counts and closes their own drawer (blind count)
   const [showCloseDrawer, setShowCloseDrawer] = useState(false);
 
+  // PIN gate for expense entry — only shown when current user is not manager/admin
+  const [showExpensePin, setShowExpensePin] = useState(false);
+  const [pendingExpense, setPendingExpense] = useState<{ amount: number; description: string; category: string } | null>(null);
+
   // Escape closes the dialog, unless a nested dialog is open (it handles its own).
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (showPinGate || showCloseDrawer) return;
+      if (showPinGate || showCloseDrawer || showExpensePin) return;
       onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose, showPinGate, showCloseDrawer]);
+  }, [isOpen, onClose, showPinGate, showCloseDrawer, showExpensePin]);
 
 
   // Shift transfer (نقل وردية) — manager hands the shift to another cashier
@@ -111,8 +115,15 @@ export const ShiftDialog: React.FC<ShiftDialogProps> = ({
     const amount = parseFloat(expAmount);
     if (isNaN(amount) || amount <= 0 || !expDesc) return;
 
+    if (!isManagerOrAbove) {
+      // Cashier: collect manager PIN before submitting
+      setPendingExpense({ amount, description: expDesc, category: expCat });
+      setShowExpensePin(true);
+      return;
+    }
+
     try {
-      // Bridge auto-resolves shift_id and user_id from session
+      // Manager/admin: backend accepts no PIN when current_user is manager_or_above
       await bridge.call("add_expense", {
         amount,
         description: expDesc,
@@ -120,6 +131,24 @@ export const ShiftDialog: React.FC<ShiftDialogProps> = ({
       });
       setExpAmount("");
       setExpDesc("");
+      fetchShiftData();
+    } catch (err: any) {
+      alert("فشل إضافة المصروف: " + err.message);
+    }
+  };
+
+  const handleExpensePinConfirmed = async (_managerUser: any, rawPin: string) => {
+    if (!pendingExpense) return;
+    try {
+      await bridge.call("add_expense", {
+        amount: pendingExpense.amount,
+        description: pendingExpense.description,
+        category: pendingExpense.category,
+        manager_pin: rawPin,
+      });
+      setExpAmount("");
+      setExpDesc("");
+      setPendingExpense(null);
       fetchShiftData();
     } catch (err: any) {
       alert("فشل إضافة المصروف: " + err.message);
@@ -654,6 +683,14 @@ export const ShiftDialog: React.FC<ShiftDialogProps> = ({
         onClose={() => setShowTransferPin(false)}
         onSuccess={(_managerUser, rawPin) => openTransferWithPin(rawPin)}
         title="أدخل رمز PIN للمدير لنقل الوردية"
+      />
+
+      {/* PIN gate for expense entry — only shown when current user is cashier */}
+      <PinDialog
+        isOpen={showExpensePin}
+        onClose={() => { setShowExpensePin(false); setPendingExpense(null); }}
+        onSuccess={handleExpensePinConfirmed}
+        title="أدخل رمز PIN للمدير لتسجيل المصروف"
       />
     </>
   );
