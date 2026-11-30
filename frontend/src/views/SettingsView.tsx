@@ -102,7 +102,8 @@ export function SettingsView() {
   };
 
   return (
-    <div className="p-6 max-w-xl mx-auto" dir="rtl">
+    <div className="h-full overflow-y-auto" dir="rtl" data-testid="settings-scroll">
+    <div className="p-6 pb-16 max-w-xl mx-auto">
       <h1 className="text-2xl font-extrabold flex items-center gap-2 mb-6">
         <Settings size={26} /> الإعدادات
       </h1>
@@ -112,7 +113,9 @@ export function SettingsView() {
         <form
           onSubmit={(e) => { e.preventDefault(); void save(); }}
           className="bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-4"
+          aria-label="الصالة"
         >
+          <h2 className="font-bold text-lg">الصالة</h2>
           <label className="block">
             <span className="block font-bold mb-2">عدد الطاولات في الصالة</span>
             <input
@@ -221,6 +224,7 @@ export function SettingsView() {
           <p className="text-green-400 font-bold" role="status">تم التحديث. اقفل البرنامج وافتحه من جديد عشان التحديث يشتغل.</p>
         )}
       </div>
+    </div>
     </div>
   );
 }
