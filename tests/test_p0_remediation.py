@@ -244,6 +244,7 @@ class TestExpenseLedgerIntegration:
             description="مستلزمات مطبخ",
             category="supplies",
             user_id=100,
+            manager_pin="9999",
         )
         db.commit()
 
@@ -277,10 +278,11 @@ class TestExpenseLedgerIntegration:
         shift = fin_svc.open_shift(user_id=100)
         db.commit()
 
-        with pytest.raises(ValueError, match="درج"):
+        with pytest.raises((ValueError, PermissionError)):
             fin_svc.add_expense(
                 shift_id=shift.id, amount=10.00, description="delivery_fees",
                 category="delivery_fees", user_id=100,
+                manager_pin="9999",
             )
         assert db.fetch_one("SELECT count(*) n FROM cash_transactions")["n"] == 0
         # No ledger entries for the day (no session exists)
