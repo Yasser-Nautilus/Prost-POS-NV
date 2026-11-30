@@ -63,7 +63,10 @@ class PrintingFlowController:
         Routes to shared kitchen printer. Silent — never blocks.
         """
         try:
-            self._triggers.on_order_created(order_dict)
+            ok = bool(self._triggers.on_order_created(order_dict))
+            if not ok:
+                self._record_failure("Kitchen ticket: الطابعة لم تطبع")
+                return False
             logger.info("Kitchen ticket printed for order #%s", order_dict.get("invoice_no"))
             return True
         except Exception as exc:
@@ -80,7 +83,10 @@ class PrintingFlowController:
         Only actual changes are printed — no fixed headers.
         """
         try:
-            self._triggers.on_order_amended(order_dict, changes)
+            ok = bool(self._triggers.on_order_amended(order_dict, changes))
+            if not ok:
+                self._record_failure("Amendment ticket: الطابعة لم تطبع")
+                return False
             logger.info("Amendment ticket printed for order #%s", order_dict.get("invoice_no"))
             return True
         except Exception as exc:
@@ -102,7 +108,10 @@ class PrintingFlowController:
         - Dine-in, Takeaway, Pickup, Delivery (cash/online)
         """
         try:
-            self._triggers.on_order_completed(order_dict, cashier_slot)
+            ok = bool(self._triggers.on_order_completed(order_dict, cashier_slot))
+            if not ok:
+                self._record_failure("Customer receipt: الطابعة لم تطبع")
+                return False
             logger.info(
                 "Customer receipt printed for order #%s on slot %d",
                 order_dict.get("invoice_no"),
@@ -128,7 +137,10 @@ class PrintingFlowController:
         Triggered manually by manager from Reports view.
         """
         try:
-            self._triggers.on_shift_close(summary_data, cashier_slot, shift_period)
+            ok = bool(self._triggers.on_shift_close(summary_data, cashier_slot, shift_period))
+            if not ok:
+                self._record_failure("Daily summary: الطابعة لم تطبع")
+                return False
             logger.info("Daily summary printed on slot %d", cashier_slot)
             return True
         except Exception as exc:
@@ -149,7 +161,10 @@ class PrintingFlowController:
         Shows cash/online breakdown per order and amount to hand over.
         """
         try:
-            self._triggers.on_driver_settled(settlement_data, cashier_slot)
+            ok = bool(self._triggers.on_driver_settled(settlement_data, cashier_slot))
+            if not ok:
+                self._record_failure("Settlement receipt: الطابعة لم تطبع")
+                return False
             logger.info("Settlement receipt printed on slot %d", cashier_slot)
             return True
         except Exception as exc:
