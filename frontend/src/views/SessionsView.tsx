@@ -686,8 +686,8 @@ const CloseDayDialog: React.FC<{
                 </div>
               </div>
 
-              {zReport.sheet_sync && zReport.sheet_sync.status !== "skipped" && (
-                <div className={`rounded-xl p-3 text-sm font-bold border ${zReport.sheet_sync.status === "ok" ? "border-brand-teal/40 text-brand-teal" : "border-red-500/40 text-red-400"}`}>
+              {zReport.sheet_sync && (
+                <div className={`rounded-xl p-3 text-sm font-bold border ${zReport.sheet_sync.status === "ok" ? "border-brand-teal/40 text-brand-teal" : zReport.sheet_sync.status === "skipped" ? "border-yellow-500/40 text-yellow-400" : "border-red-500/40 text-red-400"}`} data-testid="sheet-sync-status">
                   {zReport.sheet_sync.message}
                 </div>
               )}
