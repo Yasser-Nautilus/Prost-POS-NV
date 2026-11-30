@@ -247,3 +247,4 @@ The bridge exposes actions for all implemented features:
 - Item 14: ShiftDialog first card is now 'إجمالي الأوردرات المعلقة (كل الأنواع)' (dine-in + kitchen + delivery).
 
 ---
+- Batch 10, item 11: SettingsView scrolls (root `h-full overflow-y-auto`, since `<main>` is overflow-hidden) and has a titled "الصالة" section next to the bot and update sections.
