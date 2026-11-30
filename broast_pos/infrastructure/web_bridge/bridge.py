@@ -1112,6 +1112,39 @@ class POSBridge(QObject):
                                       after={"table_count": repo.get_table_count()})
                 return json.dumps({"success": True, "data": {"table_count": repo.get_table_count()}})
 
+            elif action in ("get_telegram_settings", "set_telegram_settings"):
+                # Batch 9 (item 9): owner bot token + allowed Telegram IDs.
+                # Admin-only. The token is write-only: it is never sent back
+                # to the UI, only whether one is saved.
+                if not self._current_user or self._current_user.role.value != "admin":
+                    return json.dumps({"success": False, "error": "يتطلب صلاحيات مدير النظام"})
+                from broast_pos.data.repositories.settings_repository import (
+                    SettingsRepository,
+                )
+                from broast_pos.operations.telegram_bot import (
+                    IDS_KEY, TOKEN_KEY, parse_allowed_ids, validate_allowed_ids,
+                )
+
+                repo = SettingsRepository(self._order_svc._db)
+                if action == "set_telegram_settings":
+                    try:
+                        if "allowed_ids" in payload:
+                            ids = validate_allowed_ids(str(payload.get("allowed_ids") or ""))
+                            repo.set(IDS_KEY, ",".join(str(i) for i in ids))
+                        if payload.get("clear_token"):
+                            repo.set(TOKEN_KEY, "")
+                        elif (payload.get("token") or "").strip():
+                            repo.set(TOKEN_KEY, str(payload["token"]).strip())
+                    except ValueError as e:
+                        return json.dumps({"success": False, "error": str(e)})
+                    self._audit_event("settings_changed", "telegram_bot", None,
+                                      after={"allowed_ids": repo.get(IDS_KEY) or "",
+                                             "token_set": bool(repo.get(TOKEN_KEY))})
+                return json.dumps({"success": True, "data": {
+                    "token_set": bool(repo.get(TOKEN_KEY)),
+                    "allowed_ids": ", ".join(str(i) for i in sorted(parse_allowed_ids(repo.get(IDS_KEY)))),
+                }})
+
             elif action == "get_printer_status":
                 # H14: visible readiness per printer — the UI can show a
                 # warning badge instead of only finding out on a failed print.

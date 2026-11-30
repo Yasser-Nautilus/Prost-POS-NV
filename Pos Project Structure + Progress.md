@@ -419,3 +419,8 @@ The core POS functionality — order management, product/customer management, de
 6. Settings: admin "تحديث النظام" (see operations/PROGRESS.md).
 7. Google Sheet day-close sync (see operations/PROGRESS.md).
 8. Online-payment fee: `core/policies/online_fee.py`; `Order.compute_total()` adds +5 (total <= 500) or +10 when paid online; no schema change (derived). Shown in cart, payment dialog, receipt; Reports page shows counts of +5 and +10 orders. The "تقسيم الفاتورة / دفع مختلط" option was removed from the payment dialog (backend `complete_payment_split` left dormant so old orders stay readable).
+
+## Update 2026-11-30 (Batch 9)
+
+9. Owner Telegram bot (read-only, buttons): token and allowed IDs are admin-only Settings fields (see operations/PROGRESS.md).
+10. Trips settled from the delivery window now appear in "سجل التسويات السابقة" (see core/services/PROGRESS.md).

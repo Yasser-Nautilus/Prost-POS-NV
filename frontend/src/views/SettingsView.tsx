@@ -47,6 +47,33 @@ export function SettingsView() {
     }
   };
 
+  // Batch 9 (item 9): owner Telegram bot. Token is write-only.
+  const [tgTokenSet, setTgTokenSet] = useState(false);
+  const [tgToken, setTgToken] = useState("");
+  const [tgIds, setTgIds] = useState("");
+  const [tgMsg, setTgMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const loadTg = () =>
+    bridge
+      .call<{ token_set: boolean; allowed_ids: string }>("get_telegram_settings")
+      .then((r) => { setTgTokenSet(!!r?.token_set); setTgIds(r?.allowed_ids || ""); })
+      .catch((e: any) => setTgMsg({ ok: false, text: e?.message || "تعذر تحميل إعدادات البوت" }));
+  useEffect(() => { void loadTg(); }, []);
+  const saveTg = async (clearToken = false) => {
+    setTgMsg(null);
+    try {
+      const r = await bridge.call<{ token_set: boolean; allowed_ids: string }>("set_telegram_settings", {
+        allowed_ids: tgIds,
+        ...(clearToken ? { clear_token: true } : tgToken.trim() ? { token: tgToken.trim() } : {}),
+      });
+      setTgTokenSet(!!r?.token_set);
+      setTgIds(r?.allowed_ids || "");
+      setTgToken("");
+      setTgMsg({ ok: true, text: "تم حفظ إعدادات البوت" });
+    } catch (e: any) {
+      setTgMsg({ ok: false, text: e?.message || "تعذر حفظ إعدادات البوت" });
+    }
+  };
+
   const [tableCount, setTableCount] = useState<number>(12);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -110,6 +137,52 @@ export function SettingsView() {
           {msg && <p className={msg.ok ? "text-green-400" : "text-red-400"}>{msg.text}</p>}
         </form>
       )}
+
+      <form
+        onSubmit={(e) => { e.preventDefault(); void saveTg(); }}
+        className="mt-6 bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3"
+        aria-label="بوت تيليجرام للمالك"
+      >
+        <h2 className="font-bold text-lg">بوت تيليجرام للمالك</h2>
+        <p className="text-sm text-gray-400">
+          بيعرض للمالك بس (بأزرار): الكاشير الحالي، المبيعات، المصروفات، وحالة الوردية. قراءة فقط، والتغيير هنا بيشتغل من غير ريستارت.
+        </p>
+        <label className="block">
+          <span className="block font-bold mb-1">توكن البوت {tgTokenSet && <span className="text-green-400 text-sm">(محفوظ)</span>}</span>
+          <input
+            type="password"
+            autoComplete="off"
+            dir="ltr"
+            value={tgToken}
+            onChange={(e) => setTgToken(e.target.value)}
+            placeholder={tgTokenSet ? "اكتب توكن جديد للتغيير" : "الصق التوكن من BotFather"}
+            className="w-full min-h-12 rounded-xl bg-brand-dark border border-brand-border px-3 font-mono"
+          />
+        </label>
+        <label className="block">
+          <span className="block font-bold mb-1">أرقام تيليجرام المسموح لها</span>
+          <input
+            type="text"
+            dir="ltr"
+            value={tgIds}
+            onChange={(e) => setTgIds(e.target.value)}
+            placeholder="123456789, 987654321"
+            className="w-full min-h-12 rounded-xl bg-brand-dark border border-brand-border px-3 font-mono"
+          />
+          <span className="block text-sm text-gray-400 mt-1">أي رقم غير مكتوب هنا بيتجاهله البوت. افصل بين الأرقام بفاصلة.</span>
+        </label>
+        <div className="flex items-center gap-2">
+          <button type="submit" className="min-h-12 px-5 rounded-xl bg-brand-red text-white font-bold flex items-center gap-2">
+            <Save size={18} /> حفظ البوت
+          </button>
+          {tgTokenSet && (
+            <button type="button" onClick={() => void saveTg(true)} className="min-h-12 px-5 rounded-xl border border-brand-border font-bold">
+              مسح التوكن
+            </button>
+          )}
+        </div>
+        {tgMsg && <p className={tgMsg.ok ? "text-green-400" : "text-red-400"} role="status">{tgMsg.text}</p>}
+      </form>
 
       <div className="mt-6 bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3">
         <h2 className="font-bold text-lg flex items-center gap-2"><RefreshCw size={20} /> تحديث النظام</h2>

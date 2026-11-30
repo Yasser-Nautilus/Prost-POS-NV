@@ -479,6 +479,12 @@ class DeliveryService:
     # Settlement
     # ------------------------------------------------------------------
 
+    def _record_trip_history(self, trip, settled_by_id: int, settled_by_name: str) -> None:
+        """Batch 9 item 10: a per-trip settlement also gets a history row."""
+        svc = self._settlement_svc
+        if svc is not None and hasattr(svc, "record_trip_settlement"):
+            svc.record_trip_settlement(trip, settled_by_id, settled_by_name)
+
     def settle_trip(
         self,
         trip_id: int,
@@ -523,6 +529,7 @@ class DeliveryService:
                 if self._settlement_svc is not None:
                     self._settlement_svc.remit_trip_cash(trip, cash_total, settled_by_id)
                 self._delivery.mark_settled(trip_id, cash_total, fees_total)
+                self._record_trip_history(trip, settled_by_id, settled_by_name)
                 for oid in trip.order_ids:
                     order = self._orders.get_by_id(oid)
                     if order and order.status == OrderStatus.DELIVERED:
@@ -535,6 +542,7 @@ class DeliveryService:
             if self._settlement_svc is not None:
                 self._settlement_svc.remit_trip_cash(trip, cash_total, settled_by_id)
             self._delivery.mark_settled(trip_id, cash_total, fees_total)
+            self._record_trip_history(trip, settled_by_id, settled_by_name)
             for oid in trip.order_ids:
                 order = self._orders.get_by_id(oid)
                 if order and order.status == OrderStatus.DELIVERED:
