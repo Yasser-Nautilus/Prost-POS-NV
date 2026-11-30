@@ -1154,6 +1154,36 @@ class POSBridge(QObject):
                     "alert_expense": parse_threshold(repo.get(EXPENSE_KEY)),
                 }})
 
+            elif action in ("get_closed_days", "resync_sheet"):
+                # Batch 12: re-send a CLOSED work day to the Google Sheet (the
+                # automatic sync runs once at close and is never retried).
+                # Admin-only; it overwrites the same cells as the close did.
+                if not self._current_user or self._current_user.role.value != "admin":
+                    return json.dumps({"success": False, "error": "يتطلب صلاحيات مدير النظام"})
+                db = self._order_svc._db
+                if action == "get_closed_days":
+                    rows = db.fetch_all(
+                        "SELECT id, business_date, opened_at, closed_at FROM shifts "
+                        "WHERE is_active = 0 AND closed_at IS NOT NULL ORDER BY id DESC LIMIT 15")
+                    days = []
+                    for r in rows:
+                        d = (r["business_date"] or r["opened_at"] or "")[:10]
+                        days.append({"id": r["id"], "date": d, "closed_at": r["closed_at"],
+                                     "tab": f"day {int(d[8:10])}" if len(d) >= 10 else ""})
+                    return json.dumps({"success": True, "data": days})
+                try:
+                    day_id = int(payload.get("day_id"))
+                except (TypeError, ValueError):
+                    return json.dumps({"success": False, "error": "رقم اليوم غير صالح"})
+                shift = db.fetch_one("SELECT is_active, closed_at FROM shifts WHERE id = ?", (day_id,))
+                if shift is None or shift["is_active"] or not shift["closed_at"]:
+                    return json.dumps({"success": False, "error": "اليوم ده مش مقفول، المزامنة بعد القفل بس"})
+                from broast_pos.operations.sheet_sync import sync_day
+
+                result = sync_day(db, day_id)
+                self._audit_event("sheet_resync", "shift", day_id, after={"status": result.get("status")})
+                return json.dumps({"success": True, "data": result})
+
             elif action == "get_printer_status":
                 # H14: visible readiness per printer — the UI can show a
                 # warning badge instead of only finding out on a failed print.

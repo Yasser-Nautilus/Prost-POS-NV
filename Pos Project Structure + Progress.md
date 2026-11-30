@@ -428,3 +428,8 @@ The core POS functionality — order management, product/customer management, de
 ## Update 2026-11-30 (Batch 11)
 
 12. Owner Telegram bot v2: drivers, top items, pending orders by type, past days and "مقارنة بأمس" buttons; automatic summary when the work day closes; instant alerts for a cancelled order, a discount and an expense above admin-set limits (see operations/PROGRESS.md).
+
+## Update 2026-11-30 (Batch 12)
+
+13. Google Sheet: "إعادة مزامنة الشيت" for a closed day (Settings, admin) and a visible "skipped" status in the day-close report (see operations/PROGRESS.md).
+14. Owner bot: a button press edits the same message instead of sending a new one; alerts and the close summary stay separate messages (see operations/PROGRESS.md).

@@ -54,6 +54,10 @@ BTN_PENDING = "pending"
 BTN_DAYS = "days"
 BTN_COMPARE = "compare"
 DAY_PREFIX = "d:"
+BTN_MENU = "menu"
+# Alerts and the close summary stay separate messages, so their one button must
+# open a NEW menu message instead of editing (and losing) the alert.
+ALERT_MARKUP = {"inline_keyboard": [[{"text": "📋 القائمة", "callback_data": BTN_MENU}]]}
 MENU = {
     "inline_keyboard": [
         [{"text": "👤 الكاشير الحالي", "callback_data": BTN_CASHIER},
@@ -394,6 +398,7 @@ class OwnerBot:
         self.denied = 0
         # Alert state (memory only, see module docstring). None = not seeded yet.
         self._seen: dict[str, set[int]] | None = None
+        self._menu_msg: dict[int, int] = {}  # chat id -> the bot's current menu message
         self._thresholds: tuple[float, float] | None = None
 
     # -- lifecycle -----------------------------------------------------
@@ -514,11 +519,24 @@ class OwnerBot:
                         text = reports.close_summary(ident)
                     for chat_id in sorted(allowed):
                         try:
-                            self._api.call("sendMessage", {"chat_id": chat_id, "text": text, "reply_markup": MENU})
+                            self._api.call("sendMessage", {"chat_id": chat_id, "text": text, "reply_markup": ALERT_MARKUP})
                         except Exception as exc:  # noqa: BLE001 - e.g. owner never pressed /start
                             logger.warning("owner bot alert not delivered: %s", type(exc).__name__)
         finally:
             conn.close()
+
+    def _send_menu(self, chat_id: int) -> None:
+        """Send a fresh menu and delete the previous menu message, so the chat stays short."""
+        sent = self._api.call("sendMessage", {
+            "chat_id": chat_id, "text": "اختار من الأزرار:", "reply_markup": MENU})
+        old = self._menu_msg.pop(chat_id, None)
+        if isinstance(sent, dict) and sent.get("message_id") is not None:
+            self._menu_msg[chat_id] = sent["message_id"]
+        if old is not None:
+            try:
+                self._api.call("deleteMessage", {"chat_id": chat_id, "message_id": old})
+            except Exception as exc:  # noqa: BLE001 - too old or already gone: leave it
+                logger.warning("owner bot: old menu not deleted: %s", type(exc).__name__)
 
     def handle(self, upd: dict, allowed: set[int]) -> None:
         cb = upd.get("callback_query")
@@ -530,13 +548,26 @@ class OwnerBot:
             return
         if cb:
             chat_id = cb["message"]["chat"]["id"] if cb.get("message") else sender
+            message_id = (cb.get("message") or {}).get("message_id")
+            self._api.call("answerCallbackQuery", {"callback_query_id": cb["id"]})
+            if cb.get("data") == BTN_MENU:  # from an alert: open a fresh menu below it
+                self._send_menu(chat_id)
+                return
             conn = self._connect()
             try:
                 text, markup = OwnerReports(conn).respond(cb.get("data", ""))
             finally:
                 conn.close()
-            self._api.call("answerCallbackQuery", {"callback_query_id": cb["id"]})
+            if message_id is not None:
+                # Batch 12 (item 12): a button press edits the message it sits on.
+                try:
+                    self._api.call("editMessageText", {
+                        "chat_id": chat_id, "message_id": message_id, "text": text, "reply_markup": markup})
+                    return
+                except Exception as exc:  # noqa: BLE001
+                    if "not modified" in str(exc):  # same answer pressed twice: nothing to do
+                        return
+                    logger.warning("owner bot: edit failed, sending a new message: %s", type(exc).__name__)
             self._api.call("sendMessage", {"chat_id": chat_id, "text": text, "reply_markup": markup})
         elif msg:
-            self._api.call("sendMessage", {
-                "chat_id": msg["chat"]["id"], "text": "اختار من الأزرار:", "reply_markup": MENU})
+            self._send_menu(msg["chat"]["id"])
