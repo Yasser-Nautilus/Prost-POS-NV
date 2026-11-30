@@ -245,3 +245,30 @@ def test_failed_delete_of_the_old_menu_is_ignored(botdb):
     bot.poll_once()
     api.updates = [start(2)]
     assert bot.poll_once() is True
+
+
+# ---- auto restart after update -------------------------------------------
+def test_relaunch_requires_finished_update(tmp_path):
+    import pytest
+
+    from broast_pos.operations.self_update import SystemUpdater
+
+    up = SystemUpdater(tmp_path, ":memory:")
+    calls = []
+    with pytest.raises(ValueError):
+        up.relaunch(popen=lambda *a, **k: calls.append(a))
+    assert calls == []
+
+
+def test_relaunch_uses_same_python_and_folder(tmp_path):
+    import sys
+
+    from broast_pos.operations.self_update import SystemUpdater
+
+    up = SystemUpdater(tmp_path, ":memory:")
+    up._state["needs_restart"] = True
+    calls = []
+    up.relaunch(popen=lambda *a, **k: calls.append((a, k)))
+    args, kw = calls[0]
+    assert sys.executable in args[0] and "broast_pos.main" in args[0]
+    assert kw["cwd"] == str(tmp_path)
