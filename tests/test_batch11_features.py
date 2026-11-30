@@ -78,12 +78,12 @@ def test_compare_and_past_days(botdb):
     _two_days(conn)
     r = tb.OwnerReports(sqlite3.connect(path))
     cmp_ = r.compare()
-    assert "200.00" in cmp_ and "100.00" in cmp_ and "+100.00" in cmp_ and "+100%" in cmp_
+    assert "200 ج.م" in cmp_ and "100 ج.م" in cmp_ and "+100 ج.م" in cmp_ and "+100%" in cmp_
     text, markup = r.respond(tb.BTN_DAYS)
     labels = [b["text"] for row in markup["inline_keyboard"] for b in row]
-    assert labels == ["2026-11-30", "2026-11-29"]
+    assert labels == ["30/11/2026", "29/11/2026"]
     day, kb = r.respond(markup["inline_keyboard"][0][1]["callback_data"])
-    assert "2026-11-29" in day and "100.00" in day and kb == tb.MENU
+    assert "29/11/2026" in day and "100 ج.م" in day and kb == tb.MENU
     assert r.respond("d:999")[0] == "اليوم ده مش موجود."
 
 
@@ -126,8 +126,8 @@ def test_alerts_do_not_replay_old_events_and_fire_once(botdb):
     texts = _texts(api)
     assert len(texts) == 3
     assert any("اتلغى" in t and "سعيد" in t and "غلط" in t for t in texts)
-    assert any("خصم" in t and "60.00" in t for t in texts)
-    assert any("غاز" in t and "250.00" in t for t in texts)
+    assert any("خصم" in t and "60 ج.م" in t for t in texts)
+    assert any("غاز" in t and "250 ج.م" in t for t in texts)
     assert all("ثلج" not in t and "رسوم توصيل" not in t for t in texts)
     api.sent.clear()
     bot.poll_once()
@@ -188,7 +188,7 @@ def test_close_summary_is_pushed_to_allowed_ids_only(botdb):
     sent = [(p["chat_id"], p["text"]) for m, p in api.sent]
     assert sorted(c for c, _ in sent) == [7, OWNER]
     body = sent[0][1]
-    assert "اتقفلت" in body and "505.00" in body and "405.00" in body and "30.00" in body and "ملغية: 1" in body
+    assert "اتقفلت" in body and "505 ج.م" in body and "405 ج.م" in body and "30 ج.م" in body and "ملغية: 1" in body
     api.sent.clear()
     bot.poll_once()
     assert api.sent == []
