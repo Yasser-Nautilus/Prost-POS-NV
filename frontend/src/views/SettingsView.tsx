@@ -5,7 +5,7 @@
  * UI and the backend can never disagree again.
  */
 import { useEffect, useRef, useState } from "react";
-import { Settings, Save, Loader2, RefreshCw } from "lucide-react";
+import { Settings, Save, Loader2, RefreshCw, Printer } from "lucide-react";
 import { bridge } from "../bridge";
 
 interface UpdateStep { name: string; status: string; detail?: string }
@@ -53,6 +53,23 @@ export function SettingsView() {
       setUpdateErr(e?.message || "تعذر بدء التحديث");
     }
   };
+
+  // Batch 15: printer status (connected or not) with a re-check button.
+  const PRINTER_LABELS: Record<string, string> = { kitchen: "طابعة المطبخ", cashier_1: "طابعة الكاشير 1", cashier_2: "طابعة الكاشير 2" };
+  const [printers, setPrinters] = useState<Record<string, boolean> | null>(null);
+  const [printerBusy, setPrinterBusy] = useState(false);
+  const [printerErr, setPrinterErr] = useState("");
+  const loadPrinters = async (refresh = false) => {
+    setPrinterBusy(true); setPrinterErr("");
+    try {
+      setPrinters(await bridge.call<Record<string, boolean>>("get_printer_status", refresh ? { refresh: true } : {}));
+    } catch (e: any) {
+      setPrinterErr(e?.message || "تعذر قراءة حالة الطابعات");
+    } finally {
+      setPrinterBusy(false);
+    }
+  };
+  useEffect(() => { void loadPrinters(); }, []);
 
   // Batch 9 (item 9): owner Telegram bot. Token is write-only.
   const [tgTokenSet, setTgTokenSet] = useState(false);
@@ -277,6 +294,27 @@ export function SettingsView() {
         </div>
         {tgMsg && <p className={tgMsg.ok ? "text-green-400" : "text-red-400"} role="status">{tgMsg.text}</p>}
       </form>
+
+      <div className="bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3">
+        <h2 className="font-bold text-lg flex items-center gap-2"><Printer size={20} /> الطابعات</h2>
+        {printers && Object.keys(printers).length === 0 && <p className="text-gray-400">مفيش طابعات متظبطة.</p>}
+        {printers && (
+          <ul className="space-y-1" aria-label="حالة الطابعات">
+            {Object.entries(printers).map(([key, ok]) => (
+              <li key={key} className={ok ? "text-green-400" : "text-red-400"}>
+                {ok ? "✓" : "✗"} {PRINTER_LABELS[key] || key}: {ok ? "متصلة" : "مش متصلة"}
+              </li>
+            ))}
+          </ul>
+        )}
+        {printerErr && <p className="text-red-400" role="alert">{printerErr}</p>}
+        <button
+          type="button" disabled={printerBusy} onClick={() => void loadPrinters(true)}
+          className="min-h-12 px-5 rounded-xl border border-brand-border font-bold flex items-center gap-2 disabled:opacity-50"
+        >
+          {printerBusy ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />} افحص الطابعات
+        </button>
+      </div>
 
       <div className="bg-brand-surface border border-brand-border/60 rounded-2xl p-5 space-y-3">
         <h2 className="font-bold text-lg flex items-center gap-2"><RefreshCw size={20} /> تحديث النظام</h2>
