@@ -11,3 +11,8 @@ pyserial==3.5
 # Google Sheet day-close sync (batch 8). Imported only when the key file exists.
 google-auth>=2.0
 requests>=2.28
+
+# Arabic printing on thermal printers (batch 15): lines with Arabic are drawn as images.
+arabic-reshaper>=3.0
+python-bidi>=0.6
+Pillow>=10.0
