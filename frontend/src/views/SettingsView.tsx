@@ -51,22 +51,30 @@ export function SettingsView() {
   const [tgTokenSet, setTgTokenSet] = useState(false);
   const [tgToken, setTgToken] = useState("");
   const [tgIds, setTgIds] = useState("");
+  const [tgDisc, setTgDisc] = useState("");
+  const [tgExp, setTgExp] = useState("");
   const [tgMsg, setTgMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const loadTg = () =>
     bridge
-      .call<{ token_set: boolean; allowed_ids: string }>("get_telegram_settings")
-      .then((r) => { setTgTokenSet(!!r?.token_set); setTgIds(r?.allowed_ids || ""); })
+      .call<{ token_set: boolean; allowed_ids: string; alert_discount: number; alert_expense: number }>("get_telegram_settings")
+      .then((r) => {
+        setTgTokenSet(!!r?.token_set); setTgIds(r?.allowed_ids || "");
+        setTgDisc(r?.alert_discount ? String(r.alert_discount) : ""); setTgExp(r?.alert_expense ? String(r.alert_expense) : "");
+      })
       .catch((e: any) => setTgMsg({ ok: false, text: e?.message || "تعذر تحميل إعدادات البوت" }));
   useEffect(() => { void loadTg(); }, []);
   const saveTg = async (clearToken = false) => {
     setTgMsg(null);
     try {
-      const r = await bridge.call<{ token_set: boolean; allowed_ids: string }>("set_telegram_settings", {
+      const r = await bridge.call<{ token_set: boolean; allowed_ids: string; alert_discount: number; alert_expense: number }>("set_telegram_settings", {
         allowed_ids: tgIds,
+        alert_discount: tgDisc,
+        alert_expense: tgExp,
         ...(clearToken ? { clear_token: true } : tgToken.trim() ? { token: tgToken.trim() } : {}),
       });
       setTgTokenSet(!!r?.token_set);
       setTgIds(r?.allowed_ids || "");
+      setTgDisc(r?.alert_discount ? String(r.alert_discount) : ""); setTgExp(r?.alert_expense ? String(r.alert_expense) : "");
       setTgToken("");
       setTgMsg({ ok: true, text: "تم حفظ إعدادات البوت" });
     } catch (e: any) {
@@ -148,7 +156,7 @@ export function SettingsView() {
       >
         <h2 className="font-bold text-lg">بوت تيليجرام للمالك</h2>
         <p className="text-sm text-gray-400">
-          بيعرض للمالك بس (بأزرار): الكاشير الحالي، المبيعات، المصروفات، وحالة الوردية. قراءة فقط، والتغيير هنا بيشتغل من غير ريستارت.
+          بيعرض للمالك بس (بأزرار): الكاشير الحالي، المبيعات، المصروفات، الوردية، السواقين، الأكتر مبيعا، المعلق، والأيام الفاتتة، ويبعت تنبيهات وملخص قفل الوردية. قراءة فقط، والتغيير هنا بيشتغل من غير ريستارت.
         </p>
         <label className="block">
           <span className="block font-bold mb-1">توكن البوت {tgTokenSet && <span className="text-green-400 text-sm">(محفوظ)</span>}</span>
@@ -174,6 +182,27 @@ export function SettingsView() {
           />
           <span className="block text-sm text-gray-400 mt-1">أي رقم غير مكتوب هنا بيتجاهله البوت. افصل بين الأرقام بفاصلة.</span>
         </label>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block">
+            <span className="block font-bold mb-1">تنبيه خصم أكبر من (ج.م)</span>
+            <input
+              type="number" min={0} step="any" inputMode="decimal" dir="ltr"
+              value={tgDisc} onChange={(e) => setTgDisc(e.target.value)} placeholder="مقفل"
+              aria-label="حد تنبيه الخصم"
+              className="w-full min-h-12 rounded-xl bg-brand-dark border border-brand-border px-3 font-mono"
+            />
+          </label>
+          <label className="block">
+            <span className="block font-bold mb-1">تنبيه مصروف أكبر من (ج.م)</span>
+            <input
+              type="number" min={0} step="any" inputMode="decimal" dir="ltr"
+              value={tgExp} onChange={(e) => setTgExp(e.target.value)} placeholder="مقفل"
+              aria-label="حد تنبيه المصروف"
+              className="w-full min-h-12 rounded-xl bg-brand-dark border border-brand-border px-3 font-mono"
+            />
+          </label>
+        </div>
+        <span className="block text-sm text-gray-400">سيب الخانة فاضية أو 0 لإيقاف التنبيه. تنبيه إلغاء الأوردر وملخص قفل الوردية شغالين دايما.</span>
         <div className="flex items-center gap-2">
           <button type="submit" className="min-h-12 px-5 rounded-xl bg-brand-red text-white font-bold flex items-center gap-2">
             <Save size={18} /> حفظ البوت

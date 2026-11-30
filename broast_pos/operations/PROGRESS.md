@@ -37,3 +37,9 @@ overwritten in place); restore always targets a new file.
 
 - `telegram_bot.py`: owner-only, read-only bot with inline buttons (current cashier, sales so far, expenses, shift open/closed). Long polling from the shop PC (stdlib only), started as a daemon thread in `main.py`. It reads the DB through its own read-only connection and has no write path.
 - Token (`telegram_bot_token`) and allowed Telegram IDs (`telegram_allowed_ids`) live in `app_settings`, are edited by the admin on the Settings page and re-read every polling cycle (no restart, nothing in code or git). The token is write-only: `get_telegram_settings` returns only `token_set`. Messages from any other ID are ignored and only counted in the log. Idle with no token or no IDs; network errors back off and retry.
+
+## Update 2026-11-30 (Batch 11: owner bot v2)
+
+- New read-only buttons in `telegram_bot.py`: drivers (who is out, trips today, unsettled), top items today, pending orders by type, "مقارنة بأمس", and past days (pick a day, shown with a comparison to the day before). Still no write path; the allowed-ID check is unchanged.
+- Automatic summary pushed to every allowed ID when a work day is closed (sales by method, expenses, cancelled count, comparison to the previous day).
+- Instant alerts (checked every polling cycle, 8 s): order cancelled (always on), discount amount >= `telegram_alert_discount`, expense >= `telegram_alert_expense` (delivery-fee rows excluded). 0 or empty turns a limit off; both limits are admin-only Settings fields (`get/set_telegram_settings`). Alert state is in memory: on start, or when a limit changes, existing events are remembered silently, so nothing replays; an event while the app is closed is not alerted. A failed send (e.g. owner never pressed /start) is logged and skipped.

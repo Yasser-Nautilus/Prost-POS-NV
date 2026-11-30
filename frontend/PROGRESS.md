@@ -248,3 +248,4 @@ The bridge exposes actions for all implemented features:
 
 ---
 - Batch 10, item 11: SettingsView scrolls (root `h-full overflow-y-auto`, since `<main>` is overflow-hidden) and has a titled "الصالة" section next to the bot and update sections.
+- Batch 11: Settings bot card has two admin fields, discount alert limit and expense alert limit (EGP, empty or 0 = off).

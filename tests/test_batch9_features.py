@@ -162,7 +162,7 @@ def call():
 
 def test_telegram_settings_admin_roundtrip_never_returns_token(call):
     r = call("set_telegram_settings", {"token": "123:SECRET", "allowed_ids": "5032066464, 7"})
-    assert r["success"] and r["data"] == {"token_set": True, "allowed_ids": "7, 5032066464"}
+    assert r["success"] and r["data"] == {"token_set": True, "allowed_ids": "7, 5032066464", "alert_discount": 0.0, "alert_expense": 0.0}
     assert "SECRET" not in json.dumps(call("get_telegram_settings"))
     assert call.db.fetch_one("SELECT value FROM app_settings WHERE key=?", (tb.TOKEN_KEY,))["value"] == "123:SECRET"
     # blank token keeps the saved one; clear removes it

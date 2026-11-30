@@ -1122,7 +1122,8 @@ class POSBridge(QObject):
                     SettingsRepository,
                 )
                 from broast_pos.operations.telegram_bot import (
-                    IDS_KEY, TOKEN_KEY, parse_allowed_ids, validate_allowed_ids,
+                    DISCOUNT_KEY, EXPENSE_KEY, IDS_KEY, TOKEN_KEY, parse_allowed_ids,
+                    parse_threshold, validate_allowed_ids, validate_threshold,
                 )
 
                 repo = SettingsRepository(self._order_svc._db)
@@ -1131,6 +1132,10 @@ class POSBridge(QObject):
                         if "allowed_ids" in payload:
                             ids = validate_allowed_ids(str(payload.get("allowed_ids") or ""))
                             repo.set(IDS_KEY, ",".join(str(i) for i in ids))
+                        if "alert_discount" in payload:
+                            repo.set(DISCOUNT_KEY, f"{validate_threshold(payload.get('alert_discount')):g}")
+                        if "alert_expense" in payload:
+                            repo.set(EXPENSE_KEY, f"{validate_threshold(payload.get('alert_expense')):g}")
                         if payload.get("clear_token"):
                             repo.set(TOKEN_KEY, "")
                         elif (payload.get("token") or "").strip():
@@ -1139,10 +1144,14 @@ class POSBridge(QObject):
                         return json.dumps({"success": False, "error": str(e)})
                     self._audit_event("settings_changed", "telegram_bot", None,
                                       after={"allowed_ids": repo.get(IDS_KEY) or "",
-                                             "token_set": bool(repo.get(TOKEN_KEY))})
+                                             "token_set": bool(repo.get(TOKEN_KEY)),
+                                             "alert_discount": repo.get(DISCOUNT_KEY) or "0",
+                                             "alert_expense": repo.get(EXPENSE_KEY) or "0"})
                 return json.dumps({"success": True, "data": {
                     "token_set": bool(repo.get(TOKEN_KEY)),
                     "allowed_ids": ", ".join(str(i) for i in sorted(parse_allowed_ids(repo.get(IDS_KEY)))),
+                    "alert_discount": parse_threshold(repo.get(DISCOUNT_KEY)),
+                    "alert_expense": parse_threshold(repo.get(EXPENSE_KEY)),
                 }})
 
             elif action == "get_printer_status":
