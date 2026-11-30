@@ -252,3 +252,4 @@ The bridge exposes actions for all implemented features:
 - Batch 12: Settings has a "مزامنة الشيت" section (closed days + "إعادة مزامنة الشيت" per day); the day-close report shows the sheet status "skipped" in yellow.
 - Batch 12 (Settings): sections sit in a 2-column grid on wide screens (`lg:grid-cols-2`, container `max-w-6xl`) and one column on phone; content unchanged. After a finished update the page calls `restart_app` after 2 s and the message says the app will close and reopen by itself.
 - Batch 13 (Settings): columns balanced, tables + sheet sync in one, bot + update in the other (was row-aligned, left a height gap).
+- Batch 15 (Settings): new "الطابعات" card shows each printer (kitchen, cashier 1, cashier 2) as connected or not, with a "افحص الطابعات" button that retries disconnected ones (`get_printer_status` with `refresh: true`).

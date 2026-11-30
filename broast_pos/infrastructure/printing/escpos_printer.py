@@ -2,8 +2,9 @@
 ESC/POS adapter — low-level thermal printer communication.
 
 Wraps ``python-escpos`` to provide a unified interface across USB,
-Network, Serial, and Dummy printer connections.  Arabic encoding is
-handled automatically (UTF-8 → printer codepage).
+Network, Serial, and Dummy printer connections.  Lines that contain
+Arabic are drawn as images (the printer cannot shape Arabic itself);
+all other lines are sent as normal text.
 
 Auto-reconnect on connection loss; **never raises** — returns False
 on failure so the cashier is never blocked.
@@ -15,6 +16,7 @@ import logging
 import threading
 
 from broast_pos.config.config import is_production
+from broast_pos.infrastructure.printing import arabic_raster
 from broast_pos.infrastructure.printing.printer_config import PrinterEntry
 
 logger = logging.getLogger(__name__)
@@ -23,22 +25,72 @@ logger = logging.getLogger(__name__)
 try:
     from escpos.printer import Dummy, Network, Serial, Usb
     ESCPOS_AVAILABLE = True
-except ImportError:
+except ImportError as exc:
     ESCPOS_AVAILABLE = False
-    logger.warning("python-escpos not installed — physical printing unavailable")
+    logger.warning("python-escpos unavailable — physical printing disabled (%s)", exc)
+
+
+class PrinterDevice:
+    """One physical printer: its open handle and locks.
+
+    Several roles (kitchen, cashier_1, ...) can point at the same device.
+    They must share one ``PrinterDevice``, because a USB interface can only
+    be claimed once ("Resource busy" on the second claim).
+    """
+
+    def __init__(self) -> None:
+        self.handle = None
+        self.connected = False
+        self.lock = threading.RLock()      # one low-level call at a time
+        self.job_lock = threading.RLock()  # one whole ticket at a time
+
+
+def device_key(entry: PrinterEntry) -> tuple | None:
+    """Identity of the physical device behind an entry (None = never shared)."""
+    if entry.conn_type == "usb" and entry.vendor_id and entry.product_id:
+        return ("usb", entry.vendor_id.lower(), entry.product_id.lower())
+    if entry.conn_type == "network" and entry.host:
+        return ("network", entry.host, entry.port)
+    if entry.conn_type == "serial" and entry.device:
+        return ("serial", entry.device)
+    return None
 
 
 class EscPosPrinter:
-    """Manages a single ESC/POS thermal printer connection.
+    """Manages one printer role's ESC/POS connection.
 
-    Thread-safe: all operations are guarded by a lock.
+    Thread-safe: all operations are guarded by the device lock. Pass the
+    same ``device`` to every role that uses the same physical printer.
     """
 
-    def __init__(self, entry: PrinterEntry) -> None:
+    def __init__(self, entry: PrinterEntry, device: PrinterDevice | None = None) -> None:
         self._entry = entry
-        self._printer = None
-        self._lock = threading.Lock()
-        self._connected = False
+        self._device = device or PrinterDevice()
+
+    @property
+    def _printer(self):
+        return self._device.handle
+
+    @_printer.setter
+    def _printer(self, value) -> None:
+        self._device.handle = value
+
+    @property
+    def _connected(self) -> bool:
+        return self._device.connected
+
+    @_connected.setter
+    def _connected(self, value: bool) -> None:
+        self._device.connected = value
+
+    @property
+    def _lock(self):
+        return self._device.lock
+
+    @property
+    def job_lock(self):
+        """Hold this for a whole ticket so jobs on a shared device never interleave."""
+        return self._device.job_lock
 
     # ------------------------------------------------------------------
     # Connection lifecycle
@@ -55,6 +107,15 @@ class EscPosPrinter:
 
     def _connect_unsafe(self) -> bool:
         """Internal connect — caller must hold the lock."""
+        if self._connected and self._printer is not None:
+            return True  # another role on the same device already opened it
+        if self._printer is not None:
+            # Stale handle after an error: release the interface before reopening.
+            try:
+                self._printer.close()
+            except Exception:
+                logger.debug("Closing stale printer handle failed", exc_info=True)
+            self._printer = None
         if self._entry.conn_type not in {"usb", "network", "serial", "dummy"}:
             logger.error("[%s] Unknown printer type: %s", self._entry.key, self._entry.conn_type)
             self._connected = False
@@ -146,7 +207,7 @@ class EscPosPrinter:
         """Print formatted text.
 
         Args:
-            text: The text to print (Arabic supported).
+            text: The text to print. A line with Arabic is printed as an image.
             align: ``"left"`` | ``"center"`` | ``"right"``
             bold: Bold text.
             double_width: Double character width.
@@ -155,6 +216,12 @@ class EscPosPrinter:
         Returns:
             True on success.
         """
+        if arabic_raster.has_arabic(text):
+            return self._print_arabic_line(
+                text, align=align, bold=bold,
+                double_width=double_width, double_height=double_height,
+            )
+
         def _do(p):
             p.set(
                 align=align,
@@ -163,6 +230,29 @@ class EscPosPrinter:
                 double_height=double_height,
             )
             p.text(text + "\n")
+
+        with self._lock:
+            return self._ensure_and_exec(_do)
+
+    def _print_arabic_line(self, text: str, *, align: str, bold: bool,
+                           double_width: bool, double_height: bool) -> bool:
+        """Draw the line with Pillow and print it as a raster image."""
+        if not arabic_raster.RASTER_AVAILABLE:
+            # Never print garbled Arabic: report the failure so the cashier is told.
+            logger.error("[%s] Arabic line not printed: rendering libraries unavailable", self._entry.key)
+            return False
+        try:
+            image = arabic_raster.render_text_image(
+                text, self._entry.paper_dots, align=align, bold=bold,
+                double_width=double_width, double_height=double_height,
+            )
+        except Exception as exc:
+            logger.error("[%s] Arabic line render failed: %s", self._entry.key, exc)
+            return False
+
+        def _do(p):
+            p.set(align="left")
+            p.image(image)
 
         with self._lock:
             return self._ensure_and_exec(_do)
@@ -227,6 +317,9 @@ class _DummyPrinter:
 
     def ln(self, count: int = 1):
         pass
+
+    def image(self, img, **kwargs):
+        logger.debug("[DummyPrinter] <image %sx%s>", getattr(img, "width", "?"), getattr(img, "height", "?"))
 
     def cut(self):
         logger.debug("[DummyPrinter] --- CUT ---")

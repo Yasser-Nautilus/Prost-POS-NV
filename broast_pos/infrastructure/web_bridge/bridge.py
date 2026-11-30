@@ -1206,6 +1206,8 @@ class POSBridge(QObject):
                 # warning badge instead of only finding out on a failed print.
                 if not self._printer:
                     return json.dumps({"success": True, "data": {}})
+                if payload.get("refresh"):
+                    return json.dumps({"success": True, "data": self._printer.refresh_status()})
                 return json.dumps({"success": True, "data": self._printer.get_status()})
 
             # ── Order Workspace ───────────────────────────────────────────────
