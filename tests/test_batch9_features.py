@@ -101,8 +101,8 @@ def test_buttons_answer_for_owner(botdb):
     assert bot.poll_once() is True
     texts = [p["text"] for m, p in api.sent if m == "sendMessage"]
     assert "سعيد" in texts[0]
-    assert "505.00" in texts[1] and "70.00" in texts[1] and "999" not in texts[1]
-    assert "30.00" in texts[2] and "ثلج" in texts[2]
+    assert "505 ج.م" in texts[1] and "70 ج.م" in texts[1] and "999" not in texts[1]
+    assert "30 ج.م" in texts[2] and "ثلج" in texts[2]
     assert "مفتوحة" in texts[3]
     assert all(p["reply_markup"] == tb.MENU for m, p in api.sent if m == "sendMessage")
 
