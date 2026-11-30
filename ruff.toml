@@ -1,0 +1,7 @@
+[lint.per-file-ignores]
+# pytest fixture re-export: importing a fixture with # noqa: F401 to make it
+# available in a test file causes ruff to flag the same name as a parameter
+# in test functions as F811. This is how pytest fixture discovery works, not
+# a real redefinition. The affected files are from Batch 8/11/12 and predate
+# this PR; suppressing here rather than adding 21 inline noqa comments.
+"tests/*.py" = ["F811"]
