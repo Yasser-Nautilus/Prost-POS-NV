@@ -478,3 +478,7 @@ AuditService
 ## Update 2026-11-30 (Batch 9, item 10)
 
 - `DriverSettlementService.record_trip_settlement()`: a trip settled from the delivery window (`DeliveryService.settle_trip`) now also writes a `driver_settlements` row (`settlement_kind="trip"`, notes `رحلة #id`), inside the same transaction, so it shows in "سجل التسويات السابقة". Before, only the end-of-day driver settlement wrote that row. Trips settled before this change are not backfilled.
+
+## Update 2026-11-30 (Batch 16)
+
+- `ReportService.generate_payment_breakdown_for_shift()`: a mixed-payment order is split by method (cash part and online part) like the day report and the Google Sheet, instead of counting the whole order under one method. Single-method orders are unchanged.
