@@ -700,7 +700,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
                 key={ot.id}
                 type="button"
                 onClick={() => handleSetOrderType(ot.id)}
-                className={`py-2 px-1 text-xs font-bold rounded-xl border transition-all ${
+                className={`min-h-[44px] py-2 px-1 text-xs font-bold rounded-xl border transition-all ${
                   currentOrder?.order_type === ot.id
                     ? "bg-brand-red/10 border-brand-red text-brand-red"
                     : "bg-brand-surface border-brand-border/40 text-gray-400 hover:text-white"
@@ -734,7 +734,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
                       });
                     }
                   }}
-                  className={`flex-1 py-2 transition-all ${
+                  className={`flex-1 min-h-[44px] py-2 transition-all ${
                     deliveryPaymentMode === "cash"
                       ? "bg-emerald-600 text-white"
                       : "bg-brand-surface text-gray-400 hover:text-white"
@@ -759,7 +759,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
                       });
                     }
                   }}
-                  className={`flex-1 py-2 transition-all ${
+                  className={`flex-1 min-h-[44px] py-2 transition-all ${
                     deliveryPaymentMode === "online"
                       ? "bg-blue-600 text-white"
                       : "bg-brand-surface text-gray-400 hover:text-white"
@@ -782,7 +782,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
                 )}
                 <button
                   onClick={() => setIsCustomerLookupOpen(true)}
-                  className="py-1 px-3 bg-brand-red text-brand-dark hover:bg-opacity-90 font-bold rounded-lg"
+                  className="py-2.5 px-3 bg-brand-red text-brand-dark hover:bg-opacity-90 font-bold rounded-lg"
                 >
                   {currentOrder.customer_name ? "تغيير" : "اختيار عميل"}
                 </button>
@@ -808,7 +808,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
               )}
               <button
                 onClick={() => setIsCustomerLookupOpen(true)}
-                className="py-1 px-3 bg-brand-red text-brand-dark hover:bg-opacity-90 font-bold rounded-lg"
+                className="py-2.5 px-3 bg-brand-red text-brand-dark hover:bg-opacity-90 font-bold rounded-lg"
               >
                 {currentOrder.customer_name ? "تغيير" : "اختيار عميل"}
               </button>
@@ -828,7 +828,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
               )}
               <button
                 onClick={() => setIsTableGridOpen(true)}
-                className="py-1 px-3 bg-brand-red text-brand-dark hover:bg-opacity-90 font-bold rounded-lg"
+                className="py-2.5 px-3 bg-brand-red text-brand-dark hover:bg-opacity-90 font-bold rounded-lg"
               >
                 {selectedTable ? "تغيير الطاولة" : "اختيار طاولة"}
               </button>
@@ -863,14 +863,14 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
                     <div className="flex items-center bg-brand-card border border-brand-border/40 rounded-xl p-1">
                       <button
                         onClick={() => handleQtyChange(idx, 1)}
-                        className="h-8 w-8 text-white hover:text-brand-red flex items-center justify-center rounded-lg active:scale-95"
+                        className="h-10 w-10 text-white hover:text-brand-red flex items-center justify-center rounded-lg active:scale-95"
                       >
                         <Plus size={16} />
                       </button>
                       <span className="w-8 text-center text-white font-bold font-mono">{item.quantity}</span>
                       <button
                         onClick={() => handleQtyChange(idx, -1)}
-                        className="h-8 w-8 text-white hover:text-brand-red flex items-center justify-center rounded-lg active:scale-95"
+                        className="h-10 w-10 text-white hover:text-brand-red flex items-center justify-center rounded-lg active:scale-95"
                       >
                         <Minus size={16} />
                       </button>
@@ -880,7 +880,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
                     <button
                       onClick={() => (commentIdx === idx ? setCommentIdx(null) : handleOpenComment(idx, item.notes))}
                       title="إضافة ملاحظة للصنف"
-                      className={`h-9 w-9 rounded-xl flex items-center justify-center border transition-all ${
+                      className={`h-11 w-11 rounded-xl flex items-center justify-center border transition-all ${
                         item.notes || commentIdx === idx
                           ? "text-brand-red bg-brand-red/10 border-brand-red/40"
                           : "text-gray-400 hover:text-brand-red bg-brand-card border-brand-border/40"
@@ -891,7 +891,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
 
                     <button
                       onClick={() => handleDeleteItemClick(idx)}
-                      className="h-9 w-9 text-red-400 hover:text-red-300 bg-red-950/20 hover:bg-red-950/50 border border-red-900/30 rounded-xl flex items-center justify-center"
+                      className="h-11 w-11 text-red-400 hover:text-red-300 bg-red-950/20 hover:bg-red-950/50 border border-red-900/30 rounded-xl flex items-center justify-center"
                     >
                       <Trash2 size={16} />
                     </button>
@@ -973,7 +973,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
           <div className="grid grid-cols-3 gap-2">
             <button
               onClick={handleClearOrder}
-              className="py-2 bg-brand-border/20 border border-brand-border/40 hover:bg-brand-border/40 text-gray-300 font-bold rounded-xl text-xs active:translate-y-0.5 btn-hover-active flex items-center justify-center gap-1"
+              className="min-h-[44px] py-2 bg-brand-border/20 border border-brand-border/40 hover:bg-brand-border/40 text-gray-300 font-bold rounded-xl text-xs active:translate-y-0.5 btn-hover-active flex items-center justify-center gap-1"
             >
               <RotateCcw size={14} />
               مسح
@@ -981,7 +981,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
             <button
               onClick={handleParkOrder}
               disabled={!currentOrder || currentOrder.items.length === 0}
-              className="py-2 bg-brand-card hover:bg-brand-border/20 text-brand-red border border-brand-red/20 rounded-xl text-xs font-bold active:translate-y-0.5 btn-hover-active flex items-center justify-center gap-1 disabled:opacity-50"
+              className="min-h-[44px] py-2 bg-brand-card hover:bg-brand-border/20 text-brand-red border border-brand-red/20 rounded-xl text-xs font-bold active:translate-y-0.5 btn-hover-active flex items-center justify-center gap-1 disabled:opacity-50"
             >
               <Tag size={14} />
               تعليق
@@ -989,7 +989,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
             <button
               onClick={() => setIsDiscountOpen(true)}
               disabled={!currentOrder || currentOrder.items.length === 0}
-              className="py-2 bg-brand-card hover:bg-brand-border/20 text-brand-red border border-brand-red/20 rounded-xl text-xs font-bold active:translate-y-0.5 btn-hover-active flex items-center justify-center gap-1 disabled:opacity-50"
+              className="min-h-[44px] py-2 bg-brand-card hover:bg-brand-border/20 text-brand-red border border-brand-red/20 rounded-xl text-xs font-bold active:translate-y-0.5 btn-hover-active flex items-center justify-center gap-1 disabled:opacity-50"
             >
               <Tag size={14} />
               خصم
@@ -1000,7 +1000,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
           {parkedCount > 0 && (
             <button
               onClick={handleOpenParkedPanel}
-              className="w-full py-2.5 bg-brand-card hover:bg-brand-border/20 text-brand-red border border-brand-red/30 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all"
+              className="w-full min-h-[44px] py-2.5 bg-brand-card hover:bg-brand-border/20 text-brand-red border border-brand-red/30 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all"
             >
               <Archive size={14} />
               استرجاع طلب معلّق ({parkedCount})
@@ -1087,7 +1087,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
                   setSelectedCatId(cat.id);
                   setSearchQuery("");
                 }}
-                className={`py-2 px-4 text-xs font-bold rounded-full border whitespace-nowrap transition-all ${
+                className={`min-h-[44px] py-2 px-4 text-xs font-bold rounded-full border whitespace-nowrap transition-all ${
                   selectedCatId === cat.id && !searchQuery
                     ? "bg-brand-red text-brand-dark border-brand-red"
                     : "bg-brand-card border-brand-border/40 text-gray-400 hover:text-white"
@@ -1118,7 +1118,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
                     <span className="text-brand-red font-extrabold text-base">
                       {prod.price} <span className="text-[10px] font-semibold">ج.م</span>
                     </span>
-                    <div className="h-8 w-8 rounded-full bg-brand-red/10 text-brand-red flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="h-8 w-8 rounded-full bg-brand-red/10 text-brand-red flex items-center justify-center opacity-30 group-hover:opacity-100 group-active:opacity-100 transition-opacity">
                       <Plus size={16} />
                     </div>
                   </div>
@@ -1198,7 +1198,7 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
               <h3 className="font-bold text-xl text-brand-red">الطلبات المعلّقة</h3>
               <button
                 onClick={() => setIsParkedPanelOpen(false)}
-                className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-brand-border/30"
+                className="text-gray-400 hover:text-white h-11 w-11 flex items-center justify-center rounded-lg hover:bg-brand-border/30 active:bg-brand-border/50"
               >
                 <X size={20} />
               </button>
