@@ -104,3 +104,7 @@ The reporting system generates financial and operational reports at daily, shift
 ## Update 2026-11-28 (M10 CSV sales export, fix/expense-own-drawer branch, PR #114)
 
 - `report_service.py`: new `export_sales_csv(start_date, end_date)` — renders completed/cancelled orders in range as CSV (invoice, type, status, table, subtotal, discount, total, payment method, paid flag, cancel reason, timestamps, cashier). Backed by a new `OrderRepository.get_finished_for_range()`. Reachable via the bridge's `export_sales_csv` action (manager/admin) and a new button on `ReportsView`. Full detail in [`broast_pos/operations/PROGRESS.md`](../../operations/PROGRESS.md). Source: [[qa-audit-2026-11-26]] project memory, finding M10.
+
+## Update 2026-11-30 (Batch 16)
+
+- `print_daily_summary()` now also sends the payment breakdown (`payments`) and the cashier expenses (`expenses`: items and total) to the printed sales report. Expenses use the same rule as the Google Sheet: `delivery_fees` rows are left out. If the expenses cannot be read the block is skipped and a warning is logged.
