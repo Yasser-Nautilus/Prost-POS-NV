@@ -146,3 +146,15 @@ Loads printer configuration from `printers.json`.
 
 - `receipt_templates.py`: new `_print_tip_line()` prints "Tip: <amount>" right after Payment/Paid/Change, only when `order["tip_amount"]` is non-zero — deliberately not folded into `_print_totals_breakdown` (Subtotal/Discount), since a tip is not part of the bill. Wired into all four customer receipt templates.
 - Full suite: 1,160 passed, 3 skipped. Ruff (`F,E9,I`) clean. Source: [[qa-audit-2026-11-26]] project memory, finding M8.
+
+---
+
+## Update 2026-11-30 (batch 15: Arabic printing on 80 mm, shared USB device)
+
+- New `arabic_raster.py`: a line that contains Arabic is shaped (arabic-reshaper), put in visual order (python-bidi), drawn with the repo font `assets/fonts/NotoNaskhArabic-Regular.ttf` and sent as a 1-bit image exactly paper-wide. Alignment is the x position, double width/height scale the font, bold is a 1 px stroke, leading spaces keep the 12-dot text columns, long lines wrap. ASCII-only lines stay normal text. Pillow's BASIC layout is forced so the result does not depend on libraqm.
+- `escpos_printer.py`: `print_text` routes Arabic lines to the image path. If the libraries are missing it returns False and prints nothing (never garbage), so the UI shows the print failure. The real ImportError of python-escpos is now logged.
+- `printer_config.py`: `paper_dots` per printer in `printers.json` (default 576 for 80 mm; 384 for 58 mm; multiple of 8, 192 to 832, invalid falls back with an error log).
+- Roles that point at the same physical device (same USB vendor/product, same network host/port, same serial device) share one `PrinterDevice`: one open handle, one lock, one whole-ticket lock. Fixes `[Errno 16] Resource busy` when kitchen and cashier_1 use the same USB printer. After a write error the stale handle is closed before reconnecting.
+- `printer_manager.py`: builds the shared devices in `initialise()`, every print job holds the device's job lock so a kitchen ticket and a receipt never interleave. New `refresh_status()` retries printers that are not connected.
+- Needs `pip install -r requirements.txt` once on each machine (arabic-reshaper, python-bidi, Pillow). The in-app updater does not install Python packages.
+- Tests: `tests/test_batch15_arabic_printing.py`.
