@@ -31,7 +31,11 @@ class PrinterEntry:
     port: int = 9100
     # Serial
     device: str | None = None
+    # Printable width in dots: 576 for 80 mm paper, 384 for 58 mm paper.
+    paper_dots: int = 576
 
+
+DEFAULT_PAPER_DOTS = 576
 
 _config_cache: dict[str, PrinterEntry] | None = None
 
@@ -77,11 +81,22 @@ def load_printer_config() -> dict[str, PrinterEntry]:
             host=cfg.get("host"),
             port=cfg.get("port", 9100),
             device=cfg.get("device"),
+            paper_dots=_parse_paper_dots(key, cfg.get("paper_dots")),
         )
 
     _config_cache = entries
     logger.info("Loaded printer config: %s", list(entries.keys()))
     return _config_cache
+
+
+def _parse_paper_dots(key: str, value: object) -> int:
+    """Validate ``paper_dots`` (a multiple of 8 between 192 and 832)."""
+    if value is None:
+        return DEFAULT_PAPER_DOTS
+    if isinstance(value, int) and not isinstance(value, bool) and 192 <= value <= 832 and value % 8 == 0:
+        return value
+    logger.error("[%s] Invalid paper_dots %r — using %d", key, value, DEFAULT_PAPER_DOTS)
+    return DEFAULT_PAPER_DOTS
 
 
 def get_printer_entry(key: str) -> PrinterEntry | None:
