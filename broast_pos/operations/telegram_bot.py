@@ -21,12 +21,23 @@ kept in memory: on start the bot only remembers what already exists, so a
 restart never replays old alerts (and an event that happens while the app is
 closed is not alerted).
 
+Batch 14 (offline, "like WhatsApp"): alerts go through an outbox. A message that
+cannot be sent (no internet) is stored and retried every cycle until it is
+delivered or 24 hours pass; one that arrives late is marked "متأخر". The bot's
+own bookkeeping lives in two tables it creates itself (``bot_outbox``,
+``bot_state`` plus ``bot_seen``); it still never writes to any POS table. Which
+events were already alerted is saved, so events that happened while the app was
+closed are sent (marked late) at the next start, and the Telegram update offset
+is saved so a request is answered once. Old button presses no longer block the
+bot.
+
 Network: long polling (``getUpdates``) from the shop PC, so no inbound port.
 Needs internet; when it is down the loop backs off and retries. Standard
 library only.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import sqlite3
@@ -410,6 +421,16 @@ class TelegramApi:
         return body.get("result")
 
 
+OUTBOX_TTL = 24 * 3600   # an alert older than this is dropped, not sent
+LATE_AFTER = 300         # sent later than this after it was queued -> marked late
+
+
+def _is_network_error(exc: BaseException) -> bool:
+    """No internet / timeout. An HTTP answer (e.g. 400 'query is too old') is NOT one."""
+    return isinstance(exc, (urllib.error.URLError, OSError, TimeoutError)) and not isinstance(
+        exc, urllib.error.HTTPError)
+
+
 class OwnerBot:
     def __init__(
         self,
@@ -432,6 +453,104 @@ class OwnerBot:
         self._seen: dict[str, set[int]] | None = None
         self._menu_msg: dict[int, int] = {}  # chat id -> the bot's current menu message
         self._thresholds: tuple[float, float] | None = None
+        self._tables_ready = False
+        self._catchup = False  # True during the first alert pass after a start
+
+    # -- batch 14: the bot's own tables (never a POS table) ---------------
+    def _wconn(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._db_path, timeout=5)
+        conn.row_factory = sqlite3.Row
+        if not self._tables_ready:
+            conn.executescript(
+                "CREATE TABLE IF NOT EXISTS bot_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+                "CREATE TABLE IF NOT EXISTS bot_seen (kind TEXT NOT NULL, ident INTEGER NOT NULL, "
+                "PRIMARY KEY (kind, ident));"
+                "CREATE TABLE IF NOT EXISTS bot_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "chat_id INTEGER NOT NULL, text TEXT NOT NULL, markup TEXT, created_at REAL NOT NULL, "
+                "late INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, sent_at REAL);")
+            conn.commit()
+            self._tables_ready = True
+        return conn
+
+    @staticmethod
+    def _state_get(w: sqlite3.Connection, key: str) -> str | None:
+        r = w.execute("SELECT value FROM bot_state WHERE key = ?", (key,)).fetchone()
+        return r["value"] if r else None
+
+    @staticmethod
+    def _state_set(w: sqlite3.Connection, key: str, value: str) -> None:
+        w.execute("INSERT INTO bot_state(key, value) VALUES(?, ?) "
+                  "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+
+    @staticmethod
+    def _fingerprint(token: str) -> str:
+        return hashlib.sha256(token.encode()).hexdigest()[:12]
+
+    def _load_offset(self, token: str) -> int:
+        w = self._wconn()
+        try:
+            if self._state_get(w, "offset_token") != self._fingerprint(token):
+                return 0  # a different bot: its update ids are unrelated
+            return int(self._state_get(w, "offset") or 0)
+        finally:
+            w.close()
+
+    def _save_offset(self, token: str, offset: int) -> None:
+        w = self._wconn()
+        try:
+            self._state_set(w, "offset_token", self._fingerprint(token))
+            self._state_set(w, "offset", str(offset))
+            w.commit()
+        finally:
+            w.close()
+
+    def enqueue(self, w: sqlite3.Connection, chat_id: int, text: str, markup: dict | None, late: bool = False) -> None:
+        w.execute("INSERT INTO bot_outbox(chat_id, text, markup, created_at, late) VALUES(?,?,?,?,?)",
+                  (chat_id, text, json.dumps(markup) if markup else None, time.time(), 1 if late else 0))
+
+    def flush_outbox(self, allowed: set[int]) -> int:
+        """Send queued messages in order. A failure keeps the message for the next
+        cycle (per chat, so one blocked chat does not hold back the others).
+        Messages older than 24 h are dropped. Returns how many were sent."""
+        w = self._wconn()
+        sent = 0
+        try:
+            now = time.time()
+            w.execute("DELETE FROM bot_outbox WHERE sent_at IS NOT NULL AND sent_at < ?", (now - 2 * 86400,))
+            dropped = w.execute(
+                "DELETE FROM bot_outbox WHERE sent_at IS NULL AND created_at < ?", (now - OUTBOX_TTL,)).rowcount
+            if dropped:
+                logger.warning("owner bot: %d queued message(s) expired after 24h", dropped)
+            w.commit()
+            failed: set[int] = set()
+            rows = w.execute("SELECT * FROM bot_outbox WHERE sent_at IS NULL ORDER BY id").fetchall()
+            for r in rows:
+                chat = r["chat_id"]
+                if chat not in allowed or chat in failed:
+                    continue
+                text = r["text"]
+                if r["late"]:
+                    text = "⏰ متأخر (حصل والبرنامج كان مقفول)\n" + text
+                elif now - r["created_at"] > LATE_AFTER:
+                    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["created_at"]))
+                    text = f"⏰ متأخر (اتسجل {_dt(when)})\n" + text
+                params: dict = {"chat_id": chat, "text": text}
+                if r["markup"]:
+                    params["reply_markup"] = json.loads(r["markup"])
+                try:
+                    self._api.call("sendMessage", params)
+                except Exception as exc:  # noqa: BLE001 - no internet, or owner never pressed /start
+                    failed.add(chat)
+                    w.execute("UPDATE bot_outbox SET attempts = attempts + 1 WHERE id = ?", (r["id"],))
+                    w.commit()
+                    logger.warning("owner bot: message kept for retry: %s", type(exc).__name__)
+                    continue
+                w.execute("UPDATE bot_outbox SET sent_at = ? WHERE id = ?", (time.time(), r["id"]))
+                w.commit()
+                sent += 1
+        finally:
+            w.close()
+        return sent
 
     # -- lifecycle -----------------------------------------------------
     def start(self) -> None:
@@ -478,19 +597,61 @@ class OwnerBot:
         if not token or not allowed:
             return False
         if token != self._api_token:
-            self._api, self._api_token, self._offset = self._api_factory(token), token, 0
-        updates = self._api.call(
-            "getUpdates", {"offset": self._offset, "timeout": self._poll,
-                           "allowed_updates": ["message", "callback_query"]},
-            timeout=self._poll + 15) or []
+            self._api, self._api_token = self._api_factory(token), token
+            self._offset = self._load_offset(token)  # batch 14: survives a restart
+        poll_error: Exception | None = None
+        try:
+            updates = self._api.call(
+                "getUpdates", {"offset": self._offset, "timeout": self._poll,
+                               "allowed_updates": ["message", "callback_query"]},
+                timeout=self._poll + 15) or []
+        except Exception as exc:  # noqa: BLE001 - offline: still queue alerts below, then back off
+            if not _is_network_error(exc):
+                raise
+            updates, poll_error = [], exc
+        # Several presses of the same button waiting in a row: answer only the last one.
+        last_press: dict[tuple, int] = {}
         for upd in updates:
+            cb = upd.get("callback_query")
+            if cb:
+                last_press[((cb.get("message") or {}).get("message_id"), cb.get("data"))] = upd["update_id"]
+        for upd in updates:
+            cb = upd.get("callback_query")
+            stale = bool(cb) and last_press[((cb.get("message") or {}).get("message_id"), cb.get("data"))] != upd["update_id"]
+            try:
+                if stale:
+                    self._answer_callback(cb)
+                else:
+                    self.handle(upd, allowed)
+            except Exception as exc:  # noqa: BLE001
+                if _is_network_error(exc):
+                    # Could not answer (internet dropped): keep this update for the next cycle.
+                    logger.warning("owner bot: update kept for retry: %s", type(exc).__name__)
+                    break
+                logger.warning("owner bot: update skipped: %s", type(exc).__name__)  # must not block the rest
             self._offset = max(self._offset, upd["update_id"] + 1)
-            self.handle(upd, allowed)
+            self._save_offset(token, self._offset)
         try:
             self.check_alerts(allowed)
         except Exception as exc:  # noqa: BLE001 - an alert problem must not stop the menu
             logger.warning("owner bot alerts: %s", type(exc).__name__)
+        if poll_error is not None:
+            raise poll_error  # alerts are queued in the outbox; the loop backs off and retries
+        try:
+            self.flush_outbox(allowed)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("owner bot outbox: %s", type(exc).__name__)
         return True
+
+    def _answer_callback(self, cb: dict) -> None:
+        """Stop the button's spinner. An old press (Telegram refuses after about a
+        minute) is fine: the answer below is a normal message anyway."""
+        try:
+            self._api.call("answerCallbackQuery", {"callback_query_id": cb["id"]})
+        except Exception as exc:  # noqa: BLE001 - "query is too old"
+            if _is_network_error(exc):
+                raise
+            logger.warning("owner bot: old button press: %s", type(exc).__name__)
 
     # -- batch 11: automatic summary + instant alerts --------------------
     _WINDOW = "datetime('now','localtime','-1 day')"
@@ -525,20 +686,46 @@ class OwnerBot:
 
     def check_alerts(self, allowed: set[int]) -> None:
         conn = self._connect()
+        w = self._wconn()
         try:
             def get(k):
                 r = conn.execute("SELECT value FROM app_settings WHERE key = ?", (k,)).fetchone()
                 return r["value"] if r else None
             discount, expense = parse_threshold(get(DISCOUNT_KEY)), parse_threshold(get(EXPENSE_KEY))
             events = self._events(conn, discount, expense)
-            if self._seen is None:  # first cycle: remember what exists, alert on nothing
-                self._seen = {k: {i for i, _ in v} for k, v in events.items()}
+            thr = f"{discount}|{expense}"
+
+            def remember(kinds) -> None:
+                for k in kinds:
+                    for i, _ in events.get(k, []):
+                        w.execute("INSERT OR IGNORE INTO bot_seen(kind, ident) VALUES(?, ?)", (k, i))
+                self._state_set(w, "thresholds", thr)
+                self._state_set(w, "seeded", "1")
+                w.commit()
+
+            if self._seen is None:
+                if self._state_get(w, "seeded") != "1":
+                    # Very first run ever: remember what exists, alert on nothing.
+                    self._seen = {k: {i for i, _ in v} for k, v in events.items()}
+                    self._thresholds = (discount, expense)
+                    remember(events)
+                    return
+                # Restart: what was already alerted comes from disk, so events that
+                # happened while the app was closed are sent now, marked late.
+                self._seen = {}
+                for r in w.execute("SELECT kind, ident FROM bot_seen"):
+                    self._seen.setdefault(r["kind"], set()).add(r["ident"])
                 self._thresholds = (discount, expense)
-                return
+                if self._state_get(w, "thresholds") != thr:  # limits changed while closed: no replay
+                    for k in ("discount", "expense"):
+                        self._seen[k] = {i for i, _ in events[k]}
+                    remember(("discount", "expense"))
+                self._catchup = True
             if self._thresholds != (discount, expense):  # admin changed a limit: no replay of old events
                 for k in ("discount", "expense"):
                     self._seen[k] = {i for i, _ in events[k]}
                 self._thresholds = (discount, expense)
+                remember(("discount", "expense"))
                 return
             reports = OwnerReports(conn)
             for kind, items in events.items():
@@ -549,12 +736,15 @@ class OwnerBot:
                     seen.add(ident)
                     if kind == "closed":
                         text = reports.close_summary(ident)
+                    # One transaction: "alerted" and "queued" are saved together, so a
+                    # crash can neither lose the alert nor send it twice.
+                    w.execute("INSERT OR IGNORE INTO bot_seen(kind, ident) VALUES(?, ?)", (kind, ident))
                     for chat_id in sorted(allowed):
-                        try:
-                            self._api.call("sendMessage", {"chat_id": chat_id, "text": text, "reply_markup": ALERT_MARKUP})
-                        except Exception as exc:  # noqa: BLE001 - e.g. owner never pressed /start
-                            logger.warning("owner bot alert not delivered: %s", type(exc).__name__)
+                        self.enqueue(w, chat_id, text, ALERT_MARKUP, late=self._catchup)
+                    w.commit()
+            self._catchup = False
         finally:
+            w.close()
             conn.close()
 
     def _send_menu(self, chat_id: int) -> None:
@@ -581,7 +771,7 @@ class OwnerBot:
         if cb:
             chat_id = cb["message"]["chat"]["id"] if cb.get("message") else sender
             message_id = (cb.get("message") or {}).get("message_id")
-            self._api.call("answerCallbackQuery", {"callback_query_id": cb["id"]})
+            self._answer_callback(cb)
             if cb.get("data") == BTN_MENU:  # from an alert: open a fresh menu below it
                 self._send_menu(chat_id)
                 return
