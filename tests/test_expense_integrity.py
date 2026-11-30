@@ -58,7 +58,7 @@ def test_actor_comes_from_login_not_payload(setup, role):
     call("logout")
     call("login", {"pin": "947682"})
     session = call("session.open", {"station": "ALL", "opening_float_egp": 100})
-    saved = expense(call, user_id=1)
+    saved = expense(call, user_id=1, manager_pin="1234")
     transaction = db.fetch_one("SELECT * FROM cash_transactions WHERE id=?", (saved["id"],))
     entry = db.fetch_one("SELECT * FROM cash_ledger WHERE expense_id=?", (saved["id"],))
     audit = db.fetch_one("SELECT * FROM audit_log WHERE event_type='expense_added'")
@@ -125,7 +125,7 @@ def test_expense_books_to_own_drawer_even_if_another_drawer_is_preferred(setup):
     call("session.open", {"station": "DELIVERY", "opening_float_egp": 50, "user_id": cashier.id})
     call("logout")
     call("login", {"pin": "947682"})
-    saved = expense(call)
+    saved = expense(call, manager_pin="1234")
     entry = db.fetch_one("SELECT * FROM cash_ledger WHERE expense_id=?", (saved["id"],))
     assert entry["session_id"] != admin_drawer["id"]
     assert db.fetch_one("SELECT user_id FROM cashier_sessions WHERE id=?", (entry["session_id"],))["user_id"] == cashier.id

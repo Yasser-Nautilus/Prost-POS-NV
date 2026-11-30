@@ -880,7 +880,8 @@ class POSBridge(QObject):
                     amount=payload.get("amount"),
                     description=payload.get("description", ""),
                     category=payload.get("category", "other"),
-                    user_id=self._current_user.id
+                    user_id=self._current_user.id,
+                    manager_pin=payload.get("manager_pin"),
                 )
                 return json.dumps({"success": True, "data": exp})
 
@@ -1139,8 +1140,14 @@ class POSBridge(QObject):
                     SettingsRepository,
                 )
                 from broast_pos.operations.telegram_bot import (
-                    DISCOUNT_KEY, EXPENSE_KEY, IDS_KEY, TOKEN_KEY, parse_allowed_ids,
-                    parse_threshold, validate_allowed_ids, validate_threshold,
+                    DISCOUNT_KEY,
+                    EXPENSE_KEY,
+                    IDS_KEY,
+                    TOKEN_KEY,
+                    parse_allowed_ids,
+                    parse_threshold,
+                    validate_allowed_ids,
+                    validate_threshold,
                 )
 
                 repo = SettingsRepository(self._order_svc._db)

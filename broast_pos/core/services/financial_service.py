@@ -297,8 +297,11 @@ class FinancialService:
         Raises:
             ValueError: if amount is invalid or category is unknown.
         """
-        # N2/C1: every expense requires explicit manager or admin authorisation.
-        self._verify_manager_pin(manager_pin)
+        # N2/C1: every user-initiated expense requires manager/admin authorisation.
+        # record_ledger=False is an internal trusted call (e.g. driver fee payout) —
+        # the settlement flow carries its own auth; no interactive PIN available.
+        if record_ledger:
+            self._verify_manager_pin(manager_pin)
         # H09: reject expenses against a closed business day
         shift = self._financial.get_by_id(shift_id)
         if shift is None or not shift.is_active:

@@ -590,7 +590,8 @@ CREATE TABLE IF NOT EXISTS driver_business_day_closures (
 CREATE TABLE IF NOT EXISTS auth_throttle (
     throttle_key     TEXT    PRIMARY KEY,
     attempt_count    INTEGER NOT NULL,
-    first_attempt_at REAL    NOT NULL   -- time.time() (wall clock) at first failure
+    first_attempt_at REAL    NOT NULL,  -- time.time() (wall clock) at first failure
+    lockout_cycles   INTEGER NOT NULL DEFAULT 0  -- N7/M5: progressive backoff cycle count
 );
 
 -- Batch 7 (item 4): admin-managed settings (key/value). First key:

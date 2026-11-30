@@ -34,6 +34,7 @@ Migration history:
     v17 → v18: audit_log is append-only at the DB level (L8).
     v18 → v19: Add app_settings table (admin-managed table count) and
               driver_settlements.settlement_kind (trip / day), batch 7.
+    v19 → v20: Add auth_throttle.lockout_cycles for progressive backoff (N7/M5).
 """
 
 from __future__ import annotations
@@ -50,7 +51,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Version tracking (bumped when a new migration is added)
 # ---------------------------------------------------------------------------
-LATEST_VERSION = 19
+LATEST_VERSION = 20
 
 # ---------------------------------------------------------------------------
 # Path to the schema file (sibling of this module)
@@ -462,6 +463,16 @@ def _migrate_v16_to_v17(db: DatabaseConnection) -> None:
     _apply_schema(db)
 
 
+def _migrate_v19_to_v20(db: DatabaseConnection) -> None:
+    """v19 → v20: Add lockout_cycles to auth_throttle for progressive backoff (N7/M5)."""
+    cols = {row["name"] for row in db.fetch_all("PRAGMA table_info(auth_throttle)")}
+    if "lockout_cycles" not in cols:
+        with db.transaction():
+            db.execute(
+                "ALTER TABLE auth_throttle ADD COLUMN lockout_cycles INTEGER NOT NULL DEFAULT 0"
+            )
+
+
 def _migrate_v18_to_v19(db: DatabaseConnection) -> None:
     """Batch 7: driver_settlements.settlement_kind + app_settings table.
 
@@ -507,4 +518,5 @@ _MIGRATIONS: dict = {
     16: _migrate_v16_to_v17,
     17: _apply_schema,
     18: _migrate_v18_to_v19,
+    19: _migrate_v19_to_v20,
 }
