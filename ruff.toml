@@ -1,5 +1,0 @@
-[lint.per-file-ignores]
-# pytest fixture re-export is intentional: a fixture imported with # noqa: F401
-# to make it available in the file is "redefined" by the same parameter name in
-# test functions — that is how pytest discovers fixtures, not a real redefinition.
-"tests/*.py" = ["F811"]
