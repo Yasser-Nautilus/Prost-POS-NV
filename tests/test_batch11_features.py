@@ -6,7 +6,16 @@ import sqlite3
 
 import pytest
 from PyQt6.QtCore import QCoreApplication
-from test_batch9_features import OWNER, STRANGER, FakeApi, _bot, _order, _press, _settings, botdb  # noqa: F401
+from test_batch9_features import (  # noqa: F401
+    OWNER,
+    STRANGER,
+    FakeApi,
+    _bot,
+    _order,
+    _press,
+    _settings,
+    botdb,
+)
 from test_e2e_user_flows import _build_test_bridge
 
 from broast_pos.data.database.connection import DatabaseConnection

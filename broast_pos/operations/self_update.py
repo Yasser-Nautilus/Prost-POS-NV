@@ -13,8 +13,8 @@ Safety rules:
 from __future__ import annotations
 
 import logging
-import shutil
 import os
+import shutil
 import subprocess
 import sys
 import threading

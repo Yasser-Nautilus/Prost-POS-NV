@@ -31,7 +31,6 @@ import json
 import logging
 import sqlite3
 import threading
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
