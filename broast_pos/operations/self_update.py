@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import logging
 import shutil
+import os
 import subprocess
+import sys
 import threading
 from pathlib import Path
 from typing import Callable
@@ -74,6 +76,26 @@ class SystemUpdater:
         else:
             self._work()
         return self.status()
+
+    def relaunch(self, *, popen: Callable[..., object] = subprocess.Popen,
+                 delay_seconds: int = 3) -> None:
+        """Start a fresh copy of the app (same Python, same venv, same folder).
+
+        Only allowed after a successful update. The new process waits a few
+        seconds (``sleep``) so the old one can release the database and the
+        window, then starts. The caller must quit the current app afterwards.
+        Raises ValueError when no finished update is waiting for a restart.
+        """
+        with self._lock:
+            if not self._state["needs_restart"]:
+                raise ValueError("مفيش تحديث خلص ومستني إعادة تشغيل")
+        args = [sys.executable, "-m", "broast_pos.main"]
+        if os.name == "nt":
+            popen(args, cwd=str(self._root), creationflags=0x00000008 | 0x00000200)
+        else:
+            popen(["sh", "-c", f"sleep {int(delay_seconds)}; exec \"$@\"", "sh", *args],
+                  cwd=str(self._root), start_new_session=True,
+                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     # -- internals --------------------------------------------------------
     def _step(self, name: str, status: str, detail: str = "") -> None:
