@@ -51,6 +51,8 @@ class ConfirmResult:
     needs_immediate_payment: bool = False
     order_id: int | None = None
     print_ok: bool = True
+    # Kitchen printer slow or down: the queue keeps retrying in the background.
+    print_pending: bool = False
 
 
 class OrderController:
@@ -512,6 +514,7 @@ class OrderController:
         # Print kitchen ticket (silent — never blocks)
         order_dict = self._order_to_dict(saved)
         kitchen_ok = bool(self._print.on_order_created(order_dict))
+        kitchen_pending = getattr(self._print, "last_kitchen_status", None) == "pending"
 
         # B-02: ONLINE delivery orders are already marked is_paid=True by
         # create_order (atomically). No secondary complete_order() call needed.
@@ -540,6 +543,7 @@ class OrderController:
             ),
             order_id=saved.id,
             print_ok=kitchen_ok,
+            print_pending=not kitchen_ok and kitchen_pending,
         )
 
     # ------------------------------------------------------------------
@@ -1011,9 +1015,19 @@ class OrderController:
             raise ValueError("لا يمكن إرسال طلب ملغي إلى المطبخ")
         order_dict = self._order_to_dict(order)
         order_dict["is_reprint"] = True
-        printed = False
+        printed = pending = False
         try:
-            printed = bool(self._print.on_order_created(order_dict))
+            resend = getattr(self._print, "resend_kitchen_ticket", None)
+            if resend is None:
+                printed = bool(self._print.on_order_created(order_dict))
+            else:
+                status = resend(order_dict)
+                printed = status == "printed"
+                pending = status == "pending"
+        except RuntimeError as exc:
+            if str(exc) == "busy":
+                raise ValueError("تذكرة هذا الطلب قيد الطباعة الآن — انتظر لحظة ثم تحقق من المطبخ") from exc
+            logger.exception("Kitchen ticket reprint failed for order %s", order_id)
         except Exception:
             logger.exception("Kitchen ticket reprint failed for order %s", order_id)
         finally:
@@ -1022,8 +1036,10 @@ class OrderController:
                 user_id=actor.id, user_name=actor.display_name or actor.username,
                 order_id=order.id, entity_type="order", entity_id=order.id,
                 action="إعادة طباعة تذكرة المطبخ" if printed else "فشل إعادة طباعة تذكرة المطبخ",
-                details={"printed": printed, "invoice_no": order.invoice_no},
+                details={"printed": printed, "pending": pending, "invoice_no": order.invoice_no},
             )
+        if pending:
+            raise ValueError("طابعة المطبخ بطيئة — التذكرة قيد الإرسال، تحقق من المطبخ بعد لحظات")
         return printed
 
     def print_trip_slips(self, order_ids: list[int]) -> list[int]:
@@ -1077,6 +1093,7 @@ class OrderController:
     def _order_to_dict(self, order: Order) -> dict[str, Any]:
         """Convert Order to dict for printing templates."""
         return {
+            "id": order.id,
             "invoice_no": order.invoice_no,
             "order_type": order.order_type.value if order.order_type else "dine_in",
             "table_no": order.table_no or "",

@@ -1,6 +1,7 @@
 import json
 import logging
 import sqlite3
+import threading
 from datetime import date, datetime
 from typing import Any
 
@@ -118,6 +119,7 @@ class POSBridge(QObject):
         self._reports_ctrl = None
         self._session_ctrl = None
         self._updater = None
+        self._wire_kitchen_queue()
 
     def _setup_controllers(self, user: User):
         self._current_user = user
@@ -228,6 +230,61 @@ class POSBridge(QObject):
             return a
         rest = a[len(z):].lstrip(" -–—:|،,.")
         return rest or a
+
+    def _wire_kitchen_queue(self) -> None:
+        """Refresh the order screens when the kitchen queue settles a ticket.
+
+        The queue's worker thread only records the event; a timer on this
+        (UI) thread emits the signal, so Qt objects are never touched from
+        the worker.
+        """
+        self._kitchen_events: list[dict] = []
+        self._kitchen_events_lock = threading.Lock()
+        queue = getattr(self._print, "kitchen_queue", None)
+        if queue is None:
+            return
+
+        def record(event: dict) -> None:
+            with self._kitchen_events_lock:
+                self._kitchen_events.append(event)
+
+        queue.on_change(record)
+        try:
+            from PyQt6.QtCore import QTimer
+
+            self._kitchen_timer = QTimer(self)
+            self._kitchen_timer.timeout.connect(self._flush_kitchen_events)
+            self._kitchen_timer.start(1000)
+        except Exception:  # pragma: no cover - headless use without an event loop
+            logger.debug("Kitchen queue timer not started", exc_info=True)
+
+    def _flush_kitchen_events(self) -> None:
+        with self._kitchen_events_lock:
+            events, self._kitchen_events = self._kitchen_events, []
+        if not events:
+            return
+        failed = [e["invoice_no"] for e in events if e.get("status") == "failed"]
+        try:
+            self.ordersChanged.emit(json.dumps({
+                "at": datetime.now().isoformat(timespec="seconds"),
+                "kitchen_failed": failed,
+            }))
+        except Exception:  # pragma: no cover
+            logger.debug("ordersChanged emit failed", exc_info=True)
+
+    def _with_kitchen_status(self, orders) -> list[dict]:
+        """Order dicts plus ``kitchen_print`` (``pending``/``failed``) where a ticket is open."""
+        dicts = [self._order_to_dict(o) for o in orders]
+        lookup = getattr(self._print, "kitchen_status", None)
+        try:
+            status = lookup([d["id"] for d in dicts if d and d.get("id")]) if lookup else {}
+        except Exception:
+            logger.exception("Kitchen print status lookup failed")
+            status = {}
+        for d in dicts:
+            if d and d.get("id") in status:
+                d["kitchen_print"] = status[d["id"]]
+        return dicts
 
     def _trigger_orders_changed(self):
         """Tell every terminal that the order list changed."""
@@ -1487,7 +1544,8 @@ class POSBridge(QObject):
                     "invoice_no": res.invoice_no,
                     "needs_immediate_payment": res.needs_immediate_payment,
                     "order_id": res.order_id,
-                    "print_failed": not res.print_ok,
+                    "print_failed": not res.print_ok and not res.print_pending,
+                    "print_pending": res.print_pending,
                 }})
             return json.dumps({"success": False, "error": str(res)})
         elif action == "complete_payment":
@@ -1548,9 +1606,10 @@ class POSBridge(QObject):
                 resp["code"] = code
             return json.dumps(resp)
         elif action == "get_active_orders":
-            return json.dumps({"success": True, "data": [self._order_to_dict(o) for o in ctrl.get_active_orders()]})
+            return json.dumps({"success": True, "data": self._with_kitchen_status(ctrl.get_active_orders())})
         elif action == "get_active_by_type":
-            return json.dumps({"success": True, "data": [self._order_to_dict(o) for o in ctrl.get_active_by_type(payload.get("order_type"))]})
+            return json.dumps({"success": True, "data": self._with_kitchen_status(
+                ctrl.get_active_by_type(payload.get("order_type")))})
         elif action == "cancel_order":
             ok, msg = ctrl.cancel_order(
                 order_id=payload.get("order_id"),

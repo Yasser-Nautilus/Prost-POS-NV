@@ -273,7 +273,7 @@ class TestMigrationV16ToV17:
         db.commit()
         initialise_database(db)
 
-        assert db.fetch_one("SELECT version FROM schema_version")["version"] == 21
+        assert db.fetch_one("SELECT version FROM schema_version")["version"] == 22
         sale = ledger_repo.get_entry_by_order(order.id, LedgerEntryType.SALE_CASH)
         assert sale is not None and sale.amount_pt == 7000
 

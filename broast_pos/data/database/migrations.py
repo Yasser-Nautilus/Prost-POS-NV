@@ -35,6 +35,7 @@ Migration history:
     v18 → v19: Add app_settings table (admin-managed table count) and
               driver_settlements.settlement_kind (trip / day), batch 7.
     v19 → v20: Add auth_throttle.lockout_cycles for progressive backoff (N7/M5).
+    v21 → v22: Add kitchen_print_jobs (automatic kitchen print retries).
 """
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Version tracking (bumped when a new migration is added)
 # ---------------------------------------------------------------------------
-LATEST_VERSION = 21
+LATEST_VERSION = 22
 
 # ---------------------------------------------------------------------------
 # Path to the schema file (sibling of this module)
@@ -553,4 +554,5 @@ _MIGRATIONS: dict = {
     18: _migrate_v18_to_v19,
     19: _migrate_v19_to_v20,
     20: _migrate_v20_to_v21,
+    21: _apply_schema,  # v22: kitchen_print_jobs (durable kitchen print queue)
 }
