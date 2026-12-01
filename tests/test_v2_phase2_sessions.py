@@ -6,7 +6,8 @@ Covers:
   FR-SES-2  station conflict: ALL+COUNTER, ALL+DELIVERY, COUNTER+ALL
   FR-SES-6  close_session: variance within threshold, variance above threshold
   FR-SES-7  do_handover: HANDOVER_OUT + HANDOVER_IN + correct opening float
-  FR-SES-3  OrderService station routing: COUNTER→delivery rejected,
+  Drawer rule: an order needs the cashier's own open drawer; the order
+            type is no longer restricted by station (batch 17, item 7),
             DELIVERY→takeaway rejected, ALL→anything allowed,
             no own open session → order rejected (M6, 2026-11-26 audit)
   Ledger    OPENING_FLOAT created on open, ADJUSTMENT on variance, balance correct
@@ -411,11 +412,11 @@ class TestHandover:
 
 
 # ===========================================================================
-# Part E: OrderService station routing (FR-SES-3)
+# Part E: OrderService drawer requirement (order type is not restricted)
 # ===========================================================================
 
 class TestStationRouting:
-    """Unit-test _enforce_station_routing without a real DB."""
+    """Unit-test the own-drawer rule without a real DB."""
 
     def _make_order_svc(self, sessions: list[CashierSession]):
         """Build a minimal OrderService with mocked session service."""
@@ -464,15 +465,36 @@ class TestStationRouting:
             subtotal=50.0, total=50.0,
         )
 
-    def test_counter_cannot_create_delivery(self):
+    def test_counter_can_create_delivery(self):
+        """Batch 17 item 7: the counter is no longer blocked from delivery."""
         svc = self._make_order_svc([self._session(user_id=2, station=Station.COUNTER)])
-        with pytest.raises(ValueError, match="الكاونتر"):
-            svc.create_order(self._delivery_order(), cashier_id=2, cashier_name="Cashier")
+        result = svc.create_order(self._delivery_order(), cashier_id=2, cashier_name="Cashier")
+        assert result is not None
 
-    def test_delivery_cannot_create_takeaway(self):
+    def test_delivery_can_create_takeaway(self):
+        """Batch 17 item 7: the delivery station is no longer blocked from takeaway."""
         svc = self._make_order_svc([self._session(user_id=2, station=Station.DELIVERY)])
-        with pytest.raises(ValueError, match="الديليفري"):
-            svc.create_order(self._takeaway_order(), cashier_id=2, cashier_name="Cashier")
+        result = svc.create_order(self._takeaway_order(), cashier_id=2, cashier_name="Cashier")
+        assert result is not None
+
+    def test_delivery_can_create_dine_in(self):
+        svc = self._make_order_svc([self._session(user_id=2, station=Station.DELIVERY)])
+        svc._table_count = lambda: 20
+        item = OrderItem(product_id=1, product_name="X", unit_price=70, quantity=1)
+        order = Order(id=None, invoice_no=None, order_type=OrderType.DINE_IN,
+                      status=OrderStatus.NEW, items=[item], subtotal=70.0, total=70.0,
+                      table_no=4)
+        assert svc.create_order(order, cashier_id=2, cashier_name="Cashier") is not None
+
+    def test_counter_can_create_dine_in_and_pickup(self):
+        svc = self._make_order_svc([self._session(user_id=2, station=Station.COUNTER)])
+        svc._table_count = lambda: 20
+        for order_type in (OrderType.DINE_IN, OrderType.PICKUP):
+            item = OrderItem(product_id=1, product_name="X", unit_price=40, quantity=1)
+            order = Order(id=None, invoice_no=None, order_type=order_type,
+                          status=OrderStatus.NEW, items=[item], subtotal=40.0, total=40.0,
+                          table_no=2, customer_phone="01000000000")
+            assert svc.create_order(order, cashier_id=2, cashier_name="Cashier") is not None
 
     def test_all_can_create_delivery(self):
         svc = self._make_order_svc([self._session(user_id=2, station=Station.ALL)])
