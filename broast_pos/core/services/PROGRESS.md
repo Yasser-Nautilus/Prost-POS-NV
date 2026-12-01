@@ -491,6 +491,13 @@ AuditService
 - Kept: a cashier still needs **their own** open drawer before creating an order (an order with no drawer behind it could be sent to the kitchen but never paid). Another cashier's drawer still does not count.
 - Tests: `TestStationRouting` in `tests/test_v2_phase2_sessions.py` now asserts counter→delivery, delivery→takeaway and delivery/counter→dine-in and pickup all succeed, and that the drawer rule still rejects.
 
+## Update 2026-12-01 (batch 17, item 6: sheet sync per business date)
+
+- `operations/sheet_sync.py`: `build_payload` now resolves the business date first and sums **every shift row that shares it**. Before, it used only the shift that was being closed, so a day with two shifts (closed and reopened, or a second counter) wrote only half the day's figures into the tab.
+- Driver settlements are grouped per driver across those shifts; expenses, paid sales, online sales and split online parts are summed over all of them.
+- The tab name and month still come from the business date, so both shifts write to the same `day N` tab.
+- `tests/test_batch8_features.py`: new test opens a second shift on the same business date and asserts the totals cover both.
+
 ## Update 2026-12-01 (batch 17, item 2: bot sales message)
 
 - `operations/telegram_bot.py`: the sales message now prints `المتوقع في الدرج` right under the paid total. It is `SUM(cash_ledger.amount_pt)` for the business day, divided by 100 — the same figure the session screen shows as the expected drawer cash, not a second calculation.
