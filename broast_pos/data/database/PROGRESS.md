@@ -211,3 +211,7 @@ Seeds the database with a default admin user on first run.
 - Schema v19: new `app_settings` table; `driver_settlements.settlement_kind` (backfilled 'day' from closure tables). Migration runs automatically at startup.
 
 ---
+
+## Update 2026-12-01 (fix: v20 → v21 migration with REVERSAL rows)
+
+- `migrations.py`: `_migrate_v20_to_v21` failed with `FOREIGN KEY constraint failed` on `DROP TABLE cash_ledger` for any database that already had a `REVERSAL` row. The rebuilt table's DDL was renamed with `.replace("cash_ledger", "cash_ledger_v21", 1)`, which only renamed the first match, so the self-reference `reverses_entry_id REFERENCES cash_ledger(id)` still pointed at the old table. Now every occurrence is renamed. `_migrate_v16_to_v17` had the same single-match pattern and got the same one-word change (`, 1` removed). No schema change; a database that failed before is still at v20 (the rollback was complete) and migrates on the next start.
