@@ -15,7 +15,10 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -27,6 +30,7 @@ from broast_pos.config.config import (
 )
 from broast_pos.infrastructure.printing.escpos_printer import (
     EscPosPrinter,
+    JobOutcome,
     PrinterDevice,
     device_key,
 )
@@ -60,6 +64,40 @@ def _job(printer):
     return getattr(printer, "job_lock", None) or contextlib.nullcontext()
 
 
+# How long the cashier's screen may wait for a cashier-printer job (receipt,
+# report, settlement). A slower printer finishes in the background; the
+# screen is told the print did not complete in time.
+UI_WAIT_S = float(os.environ.get("PROST_PRINT_UI_WAIT_S", "3"))
+
+
+def _run_ticket(printer, render, label: str) -> JobOutcome:
+    """Print one whole ticket and report whether it printed and whether bytes got out.
+
+    Holds the device's job lock so tickets never interleave, and runs inside
+    ``begin_job``/``end_job`` so a dead printer fails the ticket after one
+    timeout instead of one timeout per line.
+    """
+    with _job(printer):
+        begin = getattr(printer, "begin_job", None)
+        if begin is None:  # test fakes: no job bookkeeping
+            try:
+                ok = bool(render(printer))
+            except Exception as exc:
+                logger.error("%s print failed: %s", label, exc)
+                ok = False
+            return JobOutcome(ok, ok, "" if ok else "print failed")
+        begin()
+        ok = False
+        try:
+            ok = bool(render(printer))
+        except Exception as exc:
+            logger.error("%s print failed: %s", label, exc)
+        outcome = printer.end_job(ok)
+        if not outcome.ok:
+            logger.error("%s not printed: %s", label, outcome.error)
+        return outcome
+
+
 # Batch 17 item 4: one global switch for the whole app. A shop with no
 # printers (or an owner who turned printing off) must still take orders,
 # close the day and settle drivers — every print job then becomes a no-op
@@ -89,6 +127,52 @@ class PrinterManager:
     def __init__(self) -> None:
         self._printers: dict[str, EscPosPrinter] = {}
         self._kitchen_lock = threading.Lock()
+        # One worker per printer role keeps the UI thread off the network.
+        self._workers: dict[str, ThreadPoolExecutor] = {}
+        self._in_flight: dict[str, int] = {}
+        self._flight_lock = threading.Lock()
+
+    # ------------------------------------------------------------------
+    # Background execution for cashier-printer jobs
+    # ------------------------------------------------------------------
+
+    def _worker(self, role: str) -> ThreadPoolExecutor:
+        with self._flight_lock:
+            if role not in self._workers:
+                self._workers[role] = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"print-{role}")
+            return self._workers[role]
+
+    def is_busy(self, role: str) -> bool:
+        """True while a job for this printer role is still printing or queued."""
+        with self._flight_lock:
+            return self._in_flight.get(role, 0) > 0
+
+    def _bounded(self, role: str, fn) -> bool:
+        """Run a print job off the UI thread; wait at most ``UI_WAIT_S`` for it.
+
+        Returns the job's result, or False if it is still running then (it
+        keeps printing in the background and is logged when it ends).
+        """
+        with self._flight_lock:
+            self._in_flight[role] = self._in_flight.get(role, 0) + 1
+
+        def run():
+            try:
+                return bool(fn())
+            finally:
+                with self._flight_lock:
+                    self._in_flight[role] -= 1
+
+        future = self._worker(role).submit(run)
+        try:
+            return future.result(timeout=UI_WAIT_S)
+        except FutureTimeout:
+            logger.error("Printer [%s] did not finish within %.1fs; the job continues in the background",
+                         role, UI_WAIT_S)
+            future.add_done_callback(
+                lambda f: logger.warning("Late print job on [%s] finished: %s", role,
+                                         "printed" if not f.exception() and f.result() else "failed"))
+            return False
 
     def _cashier_printer(self, cashier_slot: int) -> EscPosPrinter | None:
         """Printer for a cashier slot; a slot without its own entry uses cashier_1.
@@ -131,6 +215,8 @@ class PrinterManager:
 
     def shutdown(self) -> None:
         """Disconnect all printers gracefully."""
+        for worker in self._workers.values():
+            worker.shutdown(wait=False, cancel_futures=True)
         for key, printer in self._printers.items():
             printer.disconnect()
             logger.info("Printer [%s] disconnected", key)
@@ -204,25 +290,26 @@ class PrinterManager:
     def print_kitchen_ticket_job(self, order: dict[str, Any]) -> bool:
         """Print kitchen ticket → always routes to kitchen printer.
 
-        Thread-safe: kitchen lock prevents interleaved output from
-        simultaneous cashier orders.
+        Synchronous: the caller is the kitchen print queue's worker thread
+        (or a test). Thread-safe: kitchen lock prevents interleaved output.
         """
+        return bool(self.kitchen_ticket_outcome(order))
+
+    def kitchen_ticket_outcome(self, order: dict[str, Any]) -> JobOutcome:
+        """Print a kitchen ticket and report printed / bytes-reached-the-printer."""
         if not printers_enabled():
-            return True
+            return JobOutcome(True, True)
         if PRINTER_SIMULATE:
-            return self._simulate_print("kitchen_ticket", order)
+            ok = self._simulate_print("kitchen_ticket", order)
+            return JobOutcome(ok, ok)
 
         printer = self._printers.get(KITCHEN)
         if printer is None:
             logger.error("Kitchen printer not configured")
-            return False
+            return JobOutcome(False, False, "kitchen printer not configured")
 
-        with self._kitchen_lock, _job(printer):
-            try:
-                return print_kitchen_ticket(printer, order)
-            except Exception as exc:
-                logger.error("Kitchen ticket print failed: %s", exc)
-                return False
+        with self._kitchen_lock:
+            return _run_ticket(printer, lambda p: print_kitchen_ticket(p, order), "Kitchen ticket")
 
     def print_amendment_ticket_job(
         self,
@@ -230,22 +317,23 @@ class PrinterManager:
         changes: list[dict[str, Any]],
     ) -> bool:
         """Print amendment kitchen ticket (تابع) → kitchen printer."""
+        return bool(self.amendment_ticket_outcome(order, changes))
+
+    def amendment_ticket_outcome(self, order: dict[str, Any], changes: list[dict[str, Any]]) -> JobOutcome:
+        """Print an amendment ticket and report printed / bytes-reached-the-printer."""
         if not printers_enabled():
-            return True
+            return JobOutcome(True, True)
         if PRINTER_SIMULATE:
-            return self._simulate_print("amendment_ticket", {"order": order, "changes": changes})
+            ok = self._simulate_print("amendment_ticket", {"order": order, "changes": changes})
+            return JobOutcome(ok, ok)
 
         printer = self._printers.get(KITCHEN)
         if printer is None:
             logger.error("Kitchen printer not configured")
-            return False
+            return JobOutcome(False, False, "kitchen printer not configured")
 
-        with self._kitchen_lock, _job(printer):
-            try:
-                return print_amendment_ticket(printer, order, changes)
-            except Exception as exc:
-                logger.error("Amendment ticket print failed: %s", exc)
-                return False
+        with self._kitchen_lock:
+            return _run_ticket(printer, lambda p: print_amendment_ticket(p, order, changes), "Amendment ticket")
 
     def print_receipt(
         self,
@@ -267,12 +355,8 @@ class PrinterManager:
         if printer is None:
             return False
 
-        try:
-            with _job(printer):
-                return print_customer_receipt(printer, order)
-        except Exception as exc:
-            logger.error("Receipt print failed (slot %d): %s", cashier_slot, exc)
-            return False
+        return self._bounded(_SLOT_MAP.get(cashier_slot, CASHIER_1), lambda: _run_ticket(
+            printer, lambda p: print_customer_receipt(p, order), "Receipt").ok)
 
     def print_shift_summary(
         self,
@@ -292,12 +376,8 @@ class PrinterManager:
         if printer is None:
             return False
 
-        try:
-            with _job(printer):
-                return print_daily_sales_report(printer, report, shift_period)
-        except Exception as exc:
-            logger.error("Shift summary print failed: %s", exc)
-            return False
+        return self._bounded(_SLOT_MAP.get(cashier_slot, CASHIER_1), lambda: _run_ticket(
+            printer, lambda p: print_daily_sales_report(p, report, shift_period), "Shift summary").ok)
 
     def print_shift_transfer(
         self,
@@ -314,12 +394,8 @@ class PrinterManager:
         if printer is None:
             return False
 
-        try:
-            with _job(printer):
-                return print_shift_transfer_report(printer, transfer)
-        except Exception as exc:
-            logger.error("Shift transfer print failed: %s", exc)
-            return False
+        return self._bounded(_SLOT_MAP.get(cashier_slot, CASHIER_1), lambda: _run_ticket(
+            printer, lambda p: print_shift_transfer_report(p, transfer), "Shift transfer").ok)
 
     def print_driver_settlement_job(
         self,
@@ -336,12 +412,8 @@ class PrinterManager:
         if printer is None:
             return False
 
-        try:
-            with _job(printer):
-                return print_driver_settlement(printer, settlement)
-        except Exception as exc:
-            logger.error("Driver settlement print failed: %s", exc)
-            return False
+        return self._bounded(_SLOT_MAP.get(cashier_slot, CASHIER_1), lambda: _run_ticket(
+            printer, lambda p: print_driver_settlement(p, settlement), "Driver settlement").ok)
 
     def print_driver_day_sheet_job(
         self,
@@ -358,12 +430,8 @@ class PrinterManager:
         if printer is None:
             return False
 
-        try:
-            with _job(printer):
-                return print_driver_day_sheet(printer, sheet)
-        except Exception as exc:
-            logger.error("Driver day sheet print failed: %s", exc)
-            return False
+        return self._bounded(_SLOT_MAP.get(cashier_slot, CASHIER_1), lambda: _run_ticket(
+            printer, lambda p: print_driver_day_sheet(p, sheet), "Driver day sheet").ok)
 
     def print_driver_summary_job(
         self,
@@ -380,9 +448,5 @@ class PrinterManager:
         if printer is None:
             return False
 
-        try:
-            with _job(printer):
-                return print_driver_summary(printer, summary)
-        except Exception as exc:
-            logger.error("Driver summary print failed: %s", exc)
-            return False
+        return self._bounded(_SLOT_MAP.get(cashier_slot, CASHIER_1), lambda: _run_ticket(
+            printer, lambda p: print_driver_summary(p, summary), "Driver summary").ok)

@@ -134,7 +134,7 @@ class OrderRepository(BaseRepository[Order]):
         """Non-cancelled orders for a specific date (YYYY-MM-DD)."""
         rows = self._db.fetch_all(
             """SELECT * FROM orders
-               WHERE DATE(created_at) = ? AND status != 'cancelled'
+               WHERE DATE(created_at) = ? AND status != 'cancelled' AND is_refunded = 0
                ORDER BY invoice_no""",
             (date_str,),
         )
@@ -207,7 +207,7 @@ class OrderRepository(BaseRepository[Order]):
                       COALESCE(SUM(oi.total_price), 0) AS revenue
                FROM order_items oi
                JOIN orders o ON o.id = oi.order_id
-               WHERE DATE(o.created_at) = ? AND o.status != 'cancelled'
+               WHERE DATE(o.created_at) = ? AND o.status != 'cancelled' AND o.is_refunded = 0
                GROUP BY oi.product_name
                ORDER BY quantity DESC""",
             (date_str,),
@@ -227,7 +227,7 @@ class OrderRepository(BaseRepository[Order]):
             """SELECT COALESCE(SUM(total), 0) AS revenue
                FROM orders
                WHERE DATE(created_at) = ? AND status != 'cancelled'
-                 AND is_paid = 1""",
+                 AND is_paid = 1 AND is_refunded = 0""",
             (date_str,),
         )
         return row["revenue"] if row else 0.0
@@ -253,7 +253,7 @@ class OrderRepository(BaseRepository[Order]):
                JOIN orders o ON o.id = oi.order_id
                WHERE DATE(o.created_at) BETWEEN ? AND ?
                  AND o.status != 'cancelled'
-                 AND o.is_paid = 1
+                 AND o.is_paid = 1 AND o.is_refunded = 0
                GROUP BY oi.product_name
                ORDER BY quantity DESC
                LIMIT ?""",
@@ -281,7 +281,27 @@ class OrderRepository(BaseRepository[Order]):
         """
         rows = self._db.fetch_all(
             """SELECT * FROM orders
-               WHERE shift_id = ? AND status != 'cancelled'
+               WHERE shift_id = ? AND status != 'cancelled' AND is_refunded = 0
+               ORDER BY invoice_no""",
+            (shift_id,),
+        )
+        return [self._row_to_order_with_items(r) for r in rows]
+
+    def get_refunded_for_date(self, date_str: str) -> list[Order]:
+        """Refunded orders created on a date — reported apart from revenue."""
+        rows = self._db.fetch_all(
+            """SELECT * FROM orders
+               WHERE DATE(created_at) = ? AND is_refunded = 1
+               ORDER BY invoice_no""",
+            (date_str,),
+        )
+        return [self._row_to_order_with_items(r) for r in rows]
+
+    def get_refunded_for_shift(self, shift_id: int) -> list[Order]:
+        """Refunded orders of a shift — reported apart from revenue."""
+        rows = self._db.fetch_all(
+            """SELECT * FROM orders
+               WHERE shift_id = ? AND is_refunded = 1
                ORDER BY invoice_no""",
             (shift_id,),
         )
@@ -309,7 +329,7 @@ class OrderRepository(BaseRepository[Order]):
                       COALESCE(SUM(oi.total_price), 0) AS revenue
                FROM order_items oi
                JOIN orders o ON o.id = oi.order_id
-               WHERE o.shift_id = ? AND o.status != 'cancelled'
+               WHERE o.shift_id = ? AND o.status != 'cancelled' AND o.is_refunded = 0
                GROUP BY oi.product_name
                ORDER BY quantity DESC""",
             (shift_id,),
@@ -329,7 +349,7 @@ class OrderRepository(BaseRepository[Order]):
             """SELECT COALESCE(SUM(total), 0) AS revenue
                FROM orders
                WHERE shift_id = ? AND is_paid = 1
-                 AND status != 'cancelled'""",
+                 AND status != 'cancelled' AND is_refunded = 0""",
             (shift_id,),
         )
         return row["revenue"] if row else 0.0

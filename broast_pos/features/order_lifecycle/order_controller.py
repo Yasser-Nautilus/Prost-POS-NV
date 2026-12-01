@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any
 
@@ -50,6 +51,8 @@ class ConfirmResult:
     needs_immediate_payment: bool = False
     order_id: int | None = None
     print_ok: bool = True
+    # Kitchen printer slow or down: the queue keeps retrying in the background.
+    print_pending: bool = False
 
 
 class OrderController:
@@ -137,7 +140,8 @@ class OrderController:
             status=OrderStatus.NEW,
             cashier_slot=self._cashier_slot,
         )
-        self._active_draft_id = None
+        # Starting a new order clears the workspace: the old cart is discarded.
+        self._discard_active_draft()
         self._loaded_baseline = None
         self._current_order = order
         self._notify_order_changed()
@@ -278,6 +282,7 @@ class OrderController:
         """Set table number for dine-in orders."""
         if self._current_order:
             self._current_order.table_no = table_number
+            self._autosave_draft()
 
     def change_table(self, new_table_number: int) -> tuple[bool, str]:
         """Move the current order to a different table.
@@ -509,6 +514,7 @@ class OrderController:
         # Print kitchen ticket (silent — never blocks)
         order_dict = self._order_to_dict(saved)
         kitchen_ok = bool(self._print.on_order_created(order_dict))
+        kitchen_pending = getattr(self._print, "last_kitchen_status", None) == "pending"
 
         # B-02: ONLINE delivery orders are already marked is_paid=True by
         # create_order (atomically). No secondary complete_order() call needed.
@@ -537,6 +543,7 @@ class OrderController:
             ),
             order_id=saved.id,
             print_ok=kitchen_ok,
+            print_pending=not kitchen_ok and kitchen_pending,
         )
 
     # ------------------------------------------------------------------
@@ -650,7 +657,7 @@ class OrderController:
         """
         order = self._order_svc.get_order_by_id(order_id)
         if order:
-            self._active_draft_id = None
+            self._shelve_active_draft()
             self._loaded_baseline = ParkedDraftRepository.encode(order)
             self._current_order = order
             self._amendment_tracker.snapshot(order.items)
@@ -664,7 +671,7 @@ class OrderController:
         """
         order = self._order_svc.get_order_by_table(table_number)
         if order:
-            self._active_draft_id = None
+            self._shelve_active_draft()
             self._loaded_baseline = ParkedDraftRepository.encode(order)
             self._current_order = order
             self._amendment_tracker.snapshot(order.items)
@@ -730,7 +737,6 @@ class OrderController:
             if not (reason or "").strip():
                 return False, REMOVAL_REASON_REQUIRED_MSG, True
 
-        from contextlib import nullcontext
         drafts = getattr(self, "_drafts", None)
         try:
             with drafts.transaction() if drafts else nullcontext():
@@ -991,6 +997,51 @@ class OrderController:
             )
         return printed
 
+    def reprint_kitchen_ticket(self, order_id: int) -> bool:
+        """Send a saved order to the kitchen printer again, marked as a reprint.
+
+        Recovery path when the kitchen ticket failed at confirm time: the order
+        is saved, so the cashier must be able to resend it once the printer is back.
+        """
+        if type(order_id) is not int or order_id <= 0:
+            raise ValueError("رقم الطلب غير صحيح")
+        actor = self._auth_svc.get_current_user()
+        if actor is None:
+            raise ValueError("يجب تسجيل الدخول أولاً")
+        order = self._order_svc.get_order_by_id(order_id)
+        if order is None:
+            raise ValueError("الطلب غير موجود")
+        if order.status == OrderStatus.CANCELLED:
+            raise ValueError("لا يمكن إرسال طلب ملغي إلى المطبخ")
+        order_dict = self._order_to_dict(order)
+        order_dict["is_reprint"] = True
+        printed = pending = False
+        try:
+            resend = getattr(self._print, "resend_kitchen_ticket", None)
+            if resend is None:
+                printed = bool(self._print.on_order_created(order_dict))
+            else:
+                status = resend(order_dict)
+                printed = status == "printed"
+                pending = status == "pending"
+        except RuntimeError as exc:
+            if str(exc) == "busy":
+                raise ValueError("تذكرة هذا الطلب قيد الطباعة الآن — انتظر لحظة ثم تحقق من المطبخ") from exc
+            logger.exception("Kitchen ticket reprint failed for order %s", order_id)
+        except Exception:
+            logger.exception("Kitchen ticket reprint failed for order %s", order_id)
+        finally:
+            self._order_svc.audit_svc.log(
+                event_type=AuditEventType.KITCHEN_TICKET_REPRINTED,
+                user_id=actor.id, user_name=actor.display_name or actor.username,
+                order_id=order.id, entity_type="order", entity_id=order.id,
+                action="إعادة طباعة تذكرة المطبخ" if printed else "فشل إعادة طباعة تذكرة المطبخ",
+                details={"printed": printed, "pending": pending, "invoice_no": order.invoice_no},
+            )
+        if pending:
+            raise ValueError("طابعة المطبخ بطيئة — التذكرة قيد الإرسال، تحقق من المطبخ بعد لحظات")
+        return printed
+
     def print_trip_slips(self, order_ids: list[int]) -> list[int]:
         """Print each order's delivery receipt for the driver (trip sent out).
 
@@ -1042,6 +1093,7 @@ class OrderController:
     def _order_to_dict(self, order: Order) -> dict[str, Any]:
         """Convert Order to dict for printing templates."""
         return {
+            "id": order.id,
             "invoice_no": order.invoice_no,
             "order_type": order.order_type.value if order.order_type else "dine_in",
             "table_no": order.table_no or "",
@@ -1076,11 +1128,73 @@ class OrderController:
         }
 
     def _notify_order_changed(self) -> None:
-        if self._drafts is not None and self._active_draft_id is not None and self._current_order is not None:
-            with self._drafts.transaction():
-                self._drafts.save(self._draft_user_id, self._current_order, self._active_draft_id, self._loaded_baseline)
+        self._autosave_draft()
         if self._on_order_changed:
             self._on_order_changed()
+
+    def _autosave_draft(self) -> None:
+        """Keep the cart on disk so a crash or power cut never loses it (N13).
+
+        A new, unconfirmed cart gets its own durable draft as soon as it has an
+        item; every later change updates that draft. After a restart the cart is
+        in the cashier's parked list. ``confirm_order`` deletes the draft in the
+        same transaction that creates the order, so a recovered cart can never
+        be confirmed twice. A saved order that is only being viewed or paid is
+        not drafted; its edits are drafted once it was parked and resumed.
+        """
+        order = self._current_order
+        if self._drafts is None or order is None:
+            return
+        db = getattr(self._drafts, "_db", None)
+        # A busy database must not hold the cashier: wait at most 0.3 s, the
+        # next change of the cart saves it again.
+        wait = db.busy_timeout(300) if hasattr(db, "busy_timeout") else nullcontext()
+        try:
+            with wait:
+                self._write_draft(order)
+        except Exception:
+            # The cart stays usable in memory; only its crash copy is behind.
+            logger.exception("Autosaving the cart draft failed")
+
+    def _write_draft(self, order: Order) -> None:
+        if self._active_draft_id is not None:
+            with self._drafts.transaction():
+                if order.id is None and not order.items:
+                    # An emptied cart is nothing to recover.
+                    self._drafts.delete(self._draft_user_id, self._active_draft_id)
+                    self._active_draft_id = None
+                else:
+                    self._drafts.save(self._draft_user_id, order, self._active_draft_id, self._loaded_baseline)
+        elif order.id is None and order.items:
+            with self._drafts.transaction():
+                self._active_draft_id = self._drafts.save(self._draft_user_id, order, None, None)
+
+    def _shelve_active_draft(self) -> None:
+        """Move a drafted cart to the parked list before another order replaces it.
+
+        Its draft is already on disk; listing it keeps it visible instead of
+        silently replacing the cart the cashier was building.
+        """
+        if self._drafts is None or self._active_draft_id is None or self._current_order is None:
+            self._active_draft_id = None
+            return
+        self._autosave_draft()
+        if self._active_draft_id is not None:
+            self._parked_ids.append(self._active_draft_id)
+            self._parked_orders.append(self._current_order)
+            self._notify_parked_changed()
+        self._active_draft_id = None
+
+    def _discard_active_draft(self) -> None:
+        """Drop the draft of a cart the cashier cleared on purpose."""
+        if self._drafts is None or self._active_draft_id is None:
+            return
+        try:
+            with self._drafts.transaction():
+                self._drafts.delete(self._draft_user_id, self._active_draft_id)
+        except Exception:
+            logger.exception("Deleting the discarded cart draft failed")
+        self._active_draft_id = None
 
     def _notify_parked_changed(self) -> None:
         if self._on_parked_changed:

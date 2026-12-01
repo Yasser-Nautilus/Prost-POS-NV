@@ -113,17 +113,17 @@ def build_payload(db, day_id: int) -> dict[str, Any]:
         f"WHERE shift_id IN ({marks}) AND category != 'delivery_fees' ORDER BY id", args)
     sales = db.fetch_one(
         "SELECT COALESCE(SUM(total), 0) AS t FROM orders "
-        f"WHERE shift_id IN ({marks}) AND status != 'cancelled' AND is_paid = 1", args)
+        f"WHERE shift_id IN ({marks}) AND status != 'cancelled' AND is_paid = 1 AND is_refunded = 0", args)
     online = db.fetch_one(
         "SELECT COALESCE(SUM(total), 0) AS t FROM orders "
         f"WHERE shift_id IN ({marks}) "
-        "AND status != 'cancelled' AND is_paid = 1 AND payment_method = 'online'", args)
+        "AND status != 'cancelled' AND is_paid = 1 AND is_refunded = 0 AND payment_method = 'online'", args)
     # Mixed payments: only the online part counts toward the online total.
     online_split = db.fetch_one(
         "SELECT COALESCE(SUM(p.amount), 0) AS t FROM order_payments p "
         "JOIN orders o ON o.id = p.order_id "
         f"WHERE o.shift_id IN ({marks}) "
-        "AND o.status != 'cancelled' AND o.is_paid = 1 AND p.method = 'online'", args)
+        "AND o.status != 'cancelled' AND o.is_paid = 1 AND o.is_refunded = 0 AND p.method = 'online'", args)
     return {
         "tab": f"day {start_dt.day}",
         "shifts": ids,

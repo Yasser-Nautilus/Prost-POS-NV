@@ -37,8 +37,12 @@ class PrintTriggers:
     the appropriate print job.  Failures are logged, never raised.
     """
 
-    def __init__(self, printer_manager: PrinterManager) -> None:
+    def __init__(self, printer_manager: PrinterManager, kitchen_queue=None) -> None:
         self._pm = printer_manager
+        # Optional durable kitchen queue (wired by main.py): prints off the UI
+        # thread and retries automatically. Without it kitchen tickets print inline.
+        self.kitchen_queue = kitchen_queue
+        self.last_kitchen_status: str | None = None
 
     # ------------------------------------------------------------------
     # Order lifecycle triggers
@@ -53,7 +57,26 @@ class PrintTriggers:
         Prints a kitchen ticket to the shared kitchen printer.
         """
         logger.info("Print trigger: kitchen ticket for order #%s", order.get("invoice_no"))
-        return self._pm.print_kitchen_ticket_job(order)
+        if self.kitchen_queue is not None:
+            self.last_kitchen_status = self.kitchen_queue.submit(order, "new")
+            return self.last_kitchen_status == "printed"
+        ok = self._pm.print_kitchen_ticket_job(order)
+        self.last_kitchen_status = "printed" if ok else "failed"
+        return ok
+
+    def resend_kitchen_ticket(self, order: dict[str, Any]) -> str:
+        """Manual kitchen resend: ``printed``, ``failed`` or ``pending``.
+
+        Raises ``RuntimeError("busy")`` while the queue is printing a ticket of
+        this order, so a resend never crosses an automatic retry.
+        """
+        if self.kitchen_queue is not None:
+            return self.kitchen_queue.resend(order)
+        return "printed" if self._pm.print_kitchen_ticket_job({**order, "is_reprint": True}) else "failed"
+
+    def kitchen_status(self, order_ids: list[int]) -> dict[int, str]:
+        """Open kitchen-ticket problems per order (``pending`` / ``failed``)."""
+        return self.kitchen_queue.open_status(order_ids) if self.kitchen_queue is not None else {}
 
     def on_order_amended(
         self,
@@ -69,6 +92,9 @@ class PrintTriggers:
             return True
 
         logger.info("Print trigger: amendment ticket for order #%s", order.get("invoice_no"))
+        if self.kitchen_queue is not None:
+            self.last_kitchen_status = self.kitchen_queue.submit(order, "amend", changes=changes)
+            return self.last_kitchen_status == "printed"
         return self._pm.print_amendment_ticket_job(order, changes)
 
     def on_order_completed(
@@ -169,4 +195,10 @@ class PrintTriggers:
     ) -> bool:
         """Manual reprint of a customer receipt from Reports View."""
         logger.info("Print trigger: reprint receipt for order #%s → slot %d", order.get("invoice_no"), cashier_slot)
+        is_busy = getattr(self._pm, "is_busy", None)
+        role = {1: "cashier_1", 2: "cashier_2"}.get(cashier_slot, "cashier_1")
+        if is_busy is not None and is_busy(role):
+            # A late receipt is still on its way out: a copy now could print twice.
+            logger.warning("Receipt reprint refused: printer %s is still busy", role)
+            return False
         return self._pm.print_receipt({**order, "is_copy": True}, cashier_slot)

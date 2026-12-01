@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
+import { bridge } from "../bridge";
 
 type Kind = "success" | "error" | "info";
 interface Toast { id: number; text: string; kind: Kind }
@@ -46,7 +47,19 @@ export const ToastHost: React.FC = () => {
       );
     };
     listeners.add(onToast);
-    return () => { listeners.delete(onToast); };
+    // The kitchen print queue gave up on a ticket after its automatic retries:
+    // tell the cashier on whatever screen they are on.
+    const onOrdersChanged = (d: any) => {
+      const failed: number[] = d?.kitchen_failed || [];
+      if (failed.length > 0) {
+        showToast(`تعذّرت طباعة تذكرة المطبخ للطلب #${failed.join("، #")} بعد عدة محاولات — أعد إرسالها من شاشة الطلبات (زر مطبخ)`);
+      }
+    };
+    bridge.subscribe("ordersChanged", onOrdersChanged);
+    return () => {
+      listeners.delete(onToast);
+      bridge.unsubscribe("ordersChanged", onOrdersChanged);
+    };
   }, []);
 
   if (toasts.length === 0) return null;

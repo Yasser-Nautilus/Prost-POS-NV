@@ -58,8 +58,10 @@ from broast_pos.data.repositories.order_status_history_repository import (
 )
 from broast_pos.data.repositories.product_repository import ProductRepository
 from broast_pos.data.repositories.user_repository import UserRepository
+from broast_pos.infrastructure.printing.kitchen_queue import KitchenPrintQueue
 from broast_pos.infrastructure.printing.print_triggers import PrintTriggers
 from broast_pos.infrastructure.printing.printer_manager import PrinterManager
+from broast_pos.infrastructure.single_instance import SingleInstanceLock
 from broast_pos.infrastructure.web_bridge.bridge import POSBridge
 from broast_pos.ui.styles.theme import apply_theme
 
@@ -101,7 +103,21 @@ def _setup_logging() -> None:
     root.addHandler(file_handler)
 
 
-def _configure_printing(printer_manager: PrinterManager) -> PrintTriggers:
+def _tell_already_running() -> None:
+    """Explain why this second copy closes (the first one keeps running)."""
+    try:
+        from PyQt6.QtWidgets import QMessageBox
+
+        app = QApplication.instance() or QApplication(sys.argv)  # noqa: F841 - needed for the box
+        QMessageBox.warning(
+            None, "Nautix POS",
+            "البرنامج مفتوح بالفعل على هذا الجهاز.\nاستخدم النافذة المفتوحة — لا يمكن تشغيل نسختين في نفس الوقت.",
+        )
+    except Exception:  # noqa: BLE001 - the log line above is enough if no screen
+        logger.exception("Could not show the already-running notice")
+
+
+def _configure_printing(printer_manager: PrinterManager, db=None) -> PrintTriggers:
     """H14: initialise all configured printers and build print-trigger wiring.
 
     Extracted out of main() so tests can exercise this exact startup step
@@ -128,15 +144,26 @@ def _configure_printing(printer_manager: PrinterManager) -> PrintTriggers:
         printer_manager.initialise()
     else:
         logger.info("Printers disabled in settings — skipping printer detection")
-    return PrintTriggers(printer_manager)
+    queue = None
+    if db is not None:
+        # Kitchen tickets print on the queue's own thread and retry by themselves.
+        queue = KitchenPrintQueue(db, printer_manager)
+        try:
+            queue.recover_on_start()
+        except Exception:  # noqa: BLE001 - a recovery problem must not stop startup
+            logger.exception("Kitchen queue recovery failed")
+        queue.start()
+    return PrintTriggers(printer_manager, kitchen_queue=queue)
 
 
-def _wire_printer_shutdown(app: QApplication, printer_manager: PrinterManager) -> None:
+def _wire_printer_shutdown(app: QApplication, printer_manager: PrinterManager, kitchen_queue=None) -> None:
     """H14: disconnect printers gracefully on app exit.
 
     Extracted out of main() so tests can verify this exact wiring runs the
     real shutdown() method, not a hand-rolled stand-in.
     """
+    if kitchen_queue is not None:
+        app.aboutToQuit.connect(kitchen_queue.stop)
     app.aboutToQuit.connect(printer_manager.shutdown)
 
 
@@ -159,6 +186,15 @@ def main() -> int:
     # ------------------------------------------------------------------
     try:
         db = DatabaseConnection.get_instance()
+    except Exception as exc:
+        logger.critical("Database open failed: %s", exc)
+        return 1
+    # One running copy per database (see infrastructure/single_instance.py).
+    instance_lock = SingleInstanceLock(db.path)
+    if not instance_lock.acquire():
+        _tell_already_running()
+        return 2
+    try:
         initialise_database(db)
         seed_database(db)
         try:
@@ -258,7 +294,7 @@ def main() -> int:
     # 4. Printing infrastructure
     # ------------------------------------------------------------------
     printer_manager = PrinterManager()
-    print_triggers = _configure_printing(printer_manager)
+    print_triggers = _configure_printing(printer_manager, db)
 
     # ------------------------------------------------------------------
     # 5. Qt Application
@@ -311,7 +347,8 @@ def main() -> int:
     shell.show()
 
     # Disconnect printers gracefully on app exit
-    _wire_printer_shutdown(app, printer_manager)
+    _wire_printer_shutdown(app, printer_manager, print_triggers.kitchen_queue)
+    app.aboutToQuit.connect(instance_lock.release)
 
     # ------------------------------------------------------------------
     # 7. Background Tasks

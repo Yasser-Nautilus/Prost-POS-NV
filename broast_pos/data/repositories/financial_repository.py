@@ -217,6 +217,7 @@ class FinancialRepository(BaseRepository[Shift]):
                       COALESCE(SUM(total - delivery_fee), 0) AS revenue
                FROM orders
                WHERE shift_id = ? AND status != 'cancelled' AND is_paid = 1
+                 AND is_refunded = 0
                GROUP BY order_type""",
             (shift_id,),
         )
@@ -377,7 +378,7 @@ class FinancialRepository(BaseRepository[Shift]):
             """SELECT COALESCE(SUM(total), 0) AS total_sales
                FROM orders
                WHERE shift_id = ? AND is_paid = 1
-                 AND status != 'cancelled'""",
+                 AND status != 'cancelled' AND is_refunded = 0""",
             (shift_id,),
         )
         total_sales = sales_row["total_sales"] if sales_row else 0.0
@@ -397,7 +398,7 @@ class FinancialRepository(BaseRepository[Shift]):
                           END), 0) AS cash_sales
                FROM orders o
                WHERE o.shift_id = ? AND o.status != 'cancelled'
-                 AND o.is_paid = 1""",
+                 AND o.is_paid = 1 AND o.is_refunded = 0""",
             (shift_id,),
         )
         cash_sales = cash_row["cash_sales"] if cash_row else 0.0

@@ -95,7 +95,7 @@ def test_real_transport_path_preserved_without_touching_hardware(monkeypatch):
         printer = ep.EscPosPrinter(pc.PrinterEntry("cashier_1", "network", host="192.0.2.1"))
         assert printer.connect() is True
         assert printer.print_text("transport test") is True
-        network.assert_called_once_with("192.0.2.1", port=9100)
+        network.assert_called_once_with("192.0.2.1", port=9100, timeout=4.0)  # bounded, not 60 s
         network.return_value.text.assert_called_once_with("transport test\n")
         printer.disconnect()
 

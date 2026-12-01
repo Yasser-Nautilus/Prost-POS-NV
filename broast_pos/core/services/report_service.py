@@ -353,6 +353,27 @@ class ReportService:
             "orders": items,
         }
 
+    def generate_refunds(self, target_date: date | None = None) -> dict:
+        """Refunded orders of a date. They are excluded from every revenue figure."""
+        d = (target_date or date.today()).isoformat()
+        return self._refunds_dict(self._orders.get_refunded_for_date(d), {"date": d})
+
+    def generate_refunds_for_shift(self, shift_id: int) -> dict:
+        """Refunded orders of a shift. They are excluded from every revenue figure."""
+        business_date = self._orders.get_shift_business_date(shift_id) or ""
+        return self._refunds_dict(self._orders.get_refunded_for_shift(shift_id),
+                                  {"date": business_date, "shift_id": shift_id})
+
+    @staticmethod
+    def _refunds_dict(orders, head: dict) -> dict:
+        items = [
+            {"order_id": o.id, "invoice_no": o.invoice_no, "total": o.total,
+             "refunded_at": o.refunded_at}
+            for o in orders
+        ]
+        return {**head, "count": len(items),
+                "total": round(sum(i["total"] or 0 for i in items), 2), "orders": items}
+
     def generate_driver_summary_for_shift(self, shift_id: int) -> list[dict]:
         """Per-driver trip/order/fee totals for one shift (H16).
 

@@ -33,6 +33,13 @@ class PrinterEntry:
     device: str | None = None
     # Printable width in dots: 576 for 80 mm paper, 384 for 58 mm paper.
     paper_dots: int = 576
+    # Seconds one network send/connect may wait. python-escpos defaults to 60,
+    # which froze the cashier screen for minutes on a dead or jammed printer.
+    timeout_s: float = 4.0
+    # Ask the printer for its real-time status (DLE EOT) after each ticket and
+    # count the ticket as printed only if it answers "online, paper present".
+    # Off by default: enable only for a printer model verified to answer.
+    confirm_status: bool = False
 
 
 DEFAULT_PAPER_DOTS = 576
@@ -82,6 +89,8 @@ def load_printer_config() -> dict[str, PrinterEntry]:
             port=cfg.get("port", 9100),
             device=cfg.get("device"),
             paper_dots=_parse_paper_dots(key, cfg.get("paper_dots")),
+            timeout_s=_parse_timeout(key, cfg.get("timeout_s")),
+            confirm_status=cfg.get("confirm_status") is True,
         )
 
     _config_cache = entries
@@ -97,6 +106,16 @@ def _parse_paper_dots(key: str, value: object) -> int:
         return value
     logger.error("[%s] Invalid paper_dots %r — using %d", key, value, DEFAULT_PAPER_DOTS)
     return DEFAULT_PAPER_DOTS
+
+
+def _parse_timeout(key: str, value: object) -> float:
+    """Validate ``timeout_s`` (1 to 30 seconds)."""
+    if value is None:
+        return 4.0
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and 1 <= value <= 30:
+        return float(value)
+    logger.error("[%s] Invalid timeout_s %r — using 4", key, value)
+    return 4.0
 
 
 def get_printer_entry(key: str) -> PrinterEntry | None:

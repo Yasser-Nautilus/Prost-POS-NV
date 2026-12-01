@@ -248,6 +248,11 @@ class ReportsController:
                 self.get_cancelled_orders(d, shift_id) if is_shift else self.get_cancelled_orders(d)
             )
             bestsellers = self.get_bestsellers(d, shift_id) if is_shift else self.get_bestsellers(d)
+            refunds = (
+                self._report_svc.generate_refunds_for_shift(shift_id)
+                if is_shift
+                else self._report_svc.generate_refunds(d)
+            )
 
             # Driver summary
             drivers = (
@@ -294,6 +299,7 @@ class ReportsController:
                 "restaurant_revenue": restaurant_revenue,
                 "total_delivery_fees": total_delivery_fees,
                 "cancelled": cancelled,
+                "refunds": refunds,
                 "bestsellers": bestsellers,
                 "driver_summary": drivers,
                 "shift_summary": shift_data,

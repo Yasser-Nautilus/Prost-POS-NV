@@ -196,9 +196,9 @@ class CustomerRepository(BaseRepository[Customer]):
                    SUM(CASE WHEN status = 'completed'  THEN 1 ELSE 0 END) AS completed_orders,
                    SUM(CASE WHEN status = 'cancelled'  THEN 1 ELSE 0 END) AS cancelled_orders,
                    SUM(CASE WHEN status NOT IN ('completed','cancelled') THEN 1 ELSE 0 END) AS active_orders,
-                   SUM(CASE WHEN status = 'completed'  THEN total ELSE 0 END) AS total_spent,
-                   AVG(CASE WHEN status = 'completed'  THEN total END)       AS avg_order_value,
-                   MAX(CASE WHEN status = 'completed'  THEN total END)       AS largest_order,
+                   SUM(CASE WHEN status = 'completed' AND is_refunded = 0 THEN total ELSE 0 END) AS total_spent,
+                   AVG(CASE WHEN status = 'completed' AND is_refunded = 0 THEN total END)       AS avg_order_value,
+                   MAX(CASE WHEN status = 'completed' AND is_refunded = 0 THEN total END)       AS largest_order,
                    MIN(created_at) AS first_order_at,
                    MAX(created_at) AS last_order_at
                FROM orders

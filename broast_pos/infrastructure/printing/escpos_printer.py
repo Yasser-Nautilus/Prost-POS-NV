@@ -43,6 +43,27 @@ class PrinterDevice:
         self.connected = False
         self.lock = threading.RLock()      # one low-level call at a time
         self.job_lock = threading.RLock()  # one whole ticket at a time
+        # Per-ticket bookkeeping (see EscPosPrinter.begin_job / end_job).
+        self.job_active = False
+        self.job_failed = False
+        self.job_sent = 0                  # low-level calls that reached the printer
+
+
+class JobOutcome:
+    """What happened to one ticket: printed, and whether any byte reached the printer."""
+
+    __slots__ = ("ok", "reached", "error")
+
+    def __init__(self, ok: bool, reached: bool, error: str = "") -> None:
+        self.ok, self.reached, self.error = ok, reached, error
+
+    def __bool__(self) -> bool:
+        return self.ok
+
+
+# DLE EOT n real-time status requests (ESC/POS).
+_DLE_EOT_PRINTER = b"\x10\x04\x01"   # bit 3 set = offline
+_DLE_EOT_PAPER = b"\x10\x04\x04"     # bits 5-6 set = paper roll end
 
 
 def device_key(entry: PrinterEntry) -> tuple | None:
@@ -149,6 +170,7 @@ class EscPosPrinter:
                 self._printer = Network(
                     self._entry.host or "127.0.0.1",
                     port=self._entry.port,
+                    timeout=self._entry.timeout_s,
                 )
             elif self._entry.conn_type == "serial":
                 self._printer = Serial(self._entry.device or "/dev/ttyUSB0")
@@ -309,6 +331,87 @@ class EscPosPrinter:
             return self._ensure_and_exec(lambda p: p.cut())
 
     # ------------------------------------------------------------------
+    # Whole-ticket jobs
+    # ------------------------------------------------------------------
+
+    def begin_job(self) -> None:
+        """Start one ticket. Hold ``job_lock`` from here to ``end_job``.
+
+        Inside a job the first failed call fails the rest at once: a dead
+        printer costs one timeout per ticket, not one per printed line.
+        """
+        d = self._device
+        d.job_active, d.job_failed, d.job_sent = True, False, 0
+
+    def end_job(self, ok: bool) -> JobOutcome:
+        """Finish the ticket and report whether it printed and whether bytes got out."""
+        d = self._device
+        ok = bool(ok) and not d.job_failed
+        error = ""
+        if ok and self._entry.confirm_status:
+            status_error = self.check_status()
+            if status_error:
+                ok, error = False, status_error
+        elif not ok:
+            error = "print failed"
+        outcome = JobOutcome(ok, d.job_sent > 0, error)
+        d.job_active = False
+        if not ok and outcome.reached:
+            self._abort_connection()
+        return outcome
+
+    def _abort_connection(self) -> None:
+        """Reset the connection of a failed ticket so its unsent bytes are dropped.
+
+        A normal close keeps sending what is still buffered; if the printer
+        comes back, that half ticket would print next to the retry.
+        """
+        with self._lock:
+            # escpos keeps the socket in _device; reading .device would open a new one
+            sock = getattr(self._printer, "_device", None) if self._entry.conn_type == "network" else None
+            if sock is not None and hasattr(sock, "setsockopt"):
+                try:
+                    import socket
+                    import struct
+
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                    sock.close()
+                except Exception:
+                    logger.debug("Aborting printer connection failed", exc_info=True)
+            self._printer = None
+            self._connected = False
+
+    def check_status(self) -> str:
+        """Ask the printer whether it is online with paper. "" means yes.
+
+        Used only when ``confirm_status`` is on: a ticket counts as printed
+        only once the printer itself answers after receiving it.
+        """
+        def ask(p, request: bytes) -> int | None:
+            p._raw(request)
+            data = p._read()
+            return data[0] if data else None
+
+        with self._lock:
+            if self._printer is None or not self._connected:
+                return "printer not connected"
+            try:
+                printer_status = ask(self._printer, _DLE_EOT_PRINTER)
+                if printer_status is None:
+                    return "printer did not answer"
+                if printer_status & 0x08:
+                    return "printer offline (cover open or error)"
+                paper = ask(self._printer, _DLE_EOT_PAPER)
+                if paper is None:
+                    return "printer did not answer"
+                if paper & 0x60:
+                    return "paper out"
+                return ""
+            except Exception as exc:
+                self._connected = False
+                return f"no status answer: {exc}"
+
+    # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
 
@@ -317,6 +420,18 @@ class EscPosPrinter:
 
         Must be called with ``self._lock`` held.
         """
+        d = self._device
+        if d.job_active and d.job_failed:
+            return False  # this ticket already failed: do not wait on the printer again
+        ok = self._exec_with_reconnect(action)
+        if d.job_active:
+            if ok:
+                d.job_sent += 1
+            else:
+                d.job_failed = True
+        return ok
+
+    def _exec_with_reconnect(self, action) -> bool:
         if self._entry.conn_type == "dummy" and is_production():
             self._connected = False
             return False

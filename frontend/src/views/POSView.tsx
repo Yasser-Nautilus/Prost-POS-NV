@@ -509,10 +509,14 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
         needs_immediate_payment: boolean;
         order_id: number;
         print_failed?: boolean;
+        print_pending?: boolean;
       }>("confirm_order");
 
-      if (confirmRes.print_failed) {
-        alert("تعذّرت طباعة تذكرة المطبخ — يرجى إبلاغ المدير");
+      if (confirmRes.print_pending) {
+        alert("طابعة المطبخ لا تستجيب الآن — الطلب محفوظ وسيُعاد إرسال التذكرة تلقائياً");
+      } else if (confirmRes.print_failed) {
+        // Non-blocking: the order is saved and can be resent with the kitchen button.
+        alert("تعذّرت طباعة تذكرة المطبخ — الطلب محفوظ. أعد إرسالها من شاشة الطلبات (زر مطبخ) بعد فحص الطابعة");
       }
 
       if (confirmRes.needs_immediate_payment) {

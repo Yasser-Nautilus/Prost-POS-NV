@@ -512,6 +512,26 @@ CREATE TABLE IF NOT EXISTS parked_order_drafts (
     updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE INDEX IF NOT EXISTS idx_parked_draft_user ON parked_order_drafts(user_id,id);
+-- Kitchen tickets waiting for, or done with, the kitchen printer (v22).
+-- One row per ticket; see infrastructure/printing/kitchen_queue.py.
+CREATE TABLE IF NOT EXISTS kitchen_print_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER,  -- orders.id; no FK so a ticket record never blocks an order write
+    invoice_no INTEGER,
+    kind TEXT NOT NULL CHECK (kind IN ('new', 'amend', 'resend')),
+    payload TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'printing', 'printed', 'failed', 'cancelled', 'superseded')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 6,
+    partial INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    next_attempt_at TEXT NOT NULL,
+    printed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_kitchen_jobs_status ON kitchen_print_jobs(status, next_attempt_at);
+CREATE INDEX IF NOT EXISTS idx_kitchen_jobs_order ON kitchen_print_jobs(order_id);
 -- Guard entry into an occupied confirmed dine-in table at the database boundary.
 -- Existing duplicates remain intact and can still be amended, paid, cancelled,
 -- or moved away. No automatic merge, deletion, or historical rewrite.

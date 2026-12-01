@@ -130,6 +130,36 @@ const ReprintButton: React.FC<{ order: any; onReprint: (id: number) => void; pri
   </button>
 );
 
+// Resends a saved order to the kitchen printer (marked REPRINT on the ticket),
+// e.g. after the kitchen ticket failed at confirm time.
+const KitchenReprintButton: React.FC<{ order: any }> = ({ order }) => {
+  const [busy, setBusy] = useState(false);
+  if (order.status === "cancelled") return null;
+  // kitchen_print: "failed" = retries used up, resend by hand; "pending" = queue still retrying.
+  const failed = order.kitchen_print === "failed";
+  const pending = order.kitchen_print === "pending";
+  const send = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await bridge.call("reprint_kitchen_ticket", { order_id: order.id });
+      alert("تم إرسال الطلب للمطبخ");
+    } catch (e: any) {
+      alert(e.message || "تعذرت طباعة تذكرة المطبخ");
+    } finally { setBusy(false); }
+  };
+  return (
+    <button type="button" disabled={busy}
+      onClick={(e) => { e.stopPropagation(); send(); }}
+      aria-label={`إعادة إرسال الطلب ${order.invoice_no || order.id} للمطبخ`}
+      title={failed ? "لم تُطبع تذكرة المطبخ — اضغط لإعادة الإرسال" : pending ? "جارٍ إعادة محاولة طباعة تذكرة المطبخ تلقائياً" : "إعادة طباعة تذكرة المطبخ"}
+      className={`inline-flex items-center gap-1 py-1.5 px-2 rounded-lg border text-xs disabled:opacity-40 hover:bg-brand-card ${
+        failed ? "border-brand-red/60 text-brand-red font-bold" : pending ? "border-amber-400/50 text-amber-300" : "border-brand-border/50 text-gray-300 hover:text-white"}`}>
+      {busy || pending ? <Loader2 size={13} className="animate-spin" /> : <Printer size={13} />} {failed ? "مطبخ!" : "مطبخ"}
+    </button>
+  );
+};
+
 // ─── Per-type table columns ───────────────────────────────────────────────────
 
 // Dine-in rows are fully clickable: tapping a table opens it in the POS so the
@@ -184,6 +214,7 @@ const DineInTable: React.FC<{ orders: any[]; onResume: (o: any) => void; onCance
                   keeps the row's click (open table) from firing. */}
               <td className="py-2.5 px-3 text-center" onClick={(e) => e.stopPropagation()}>
                 <ReprintButton order={order} onReprint={onReprint} printingId={printingId} />
+                <KitchenReprintButton order={order} />
                 <ConvertButton order={order} />
                 {canCancel && order.status !== "completed" && order.status !== "cancelled" && (
                   <button
@@ -297,6 +328,7 @@ const DeliveryPickupTable: React.FC<{ orders: any[]; onCancel: (id: number) => v
                     </button>
                   )}
                   <ReprintButton order={order} onReprint={onReprint} printingId={printingId} />
+                  <KitchenReprintButton order={order} />
                   <ConvertButton order={order} />
                   {canCancel && order.status !== "completed" && order.status !== "cancelled" && order.status !== "out_for_delivery" && (
                     <button
@@ -362,6 +394,7 @@ const TakeawayTable: React.FC<{ orders: any[]; onCancel: (id: number) => void; o
                   stopPropagation so the button doesn't trigger the row click. */}
               <td className="py-2.5 px-3 text-center" onClick={(e) => e.stopPropagation()}>
                 <ReprintButton order={order} onReprint={onReprint} printingId={printingId} />
+                <KitchenReprintButton order={order} />
                 <ConvertButton order={order} />
                 {canCancel && order.status !== "completed" && order.status !== "cancelled" && (
                   <button
