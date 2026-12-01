@@ -482,3 +482,11 @@ AuditService
 ## Update 2026-11-30 (Batch 16)
 
 - `ReportService.generate_payment_breakdown_for_shift()`: a mixed-payment order is split by method (cash part and online part) like the day report and the Google Sheet, instead of counting the whole order under one method. Single-method orders are unchanged.
+
+---
+
+## Update 2026-12-01 (batch 17, item 7: no order-type restriction per cashier)
+
+- `order_service.py`: `_enforce_station_routing()` became `_require_own_drawer()`. The counter/delivery station no longer restricts which order type a cashier may create — any cashier on any station can make dine-in, takeaway, pickup or delivery orders. The cashier name is already stored on every order, so the owner can see who made it.
+- Kept: a cashier still needs **their own** open drawer before creating an order (an order with no drawer behind it could be sent to the kitchen but never paid). Another cashier's drawer still does not count.
+- Tests: `TestStationRouting` in `tests/test_v2_phase2_sessions.py` now asserts counter→delivery, delivery→takeaway and delivery/counter→dine-in and pickup all succeed, and that the drawer rule still rejects.
