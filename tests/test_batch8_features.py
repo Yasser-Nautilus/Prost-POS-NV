@@ -274,3 +274,32 @@ def test_sheet_total_counts_only_paid_orders(call):
     day = _close_day_setup(call)          # 405 online + 100 cash, both paid
     _takeaway(call, 70)                   # confirmed but unpaid
     assert sheet_sync.build_payload(call.db, day)["total_sales"] == 505.0
+
+
+def test_sheet_sums_all_shifts_of_one_business_date(call):
+    """Batch 17 item 6: two shifts on the same business date share one tab."""
+    from broast_pos.operations import sheet_sync
+
+    day = _close_day_setup(call)          # 405 online + 100 cash on shift 1
+    row = call.db.fetch_one("SELECT opened_by, opened_at, business_date FROM shifts WHERE id = ?", (day,))
+    call.db.execute(
+        "INSERT INTO shifts(opened_by, opened_at, business_date, is_active) VALUES(?,?,?,0)",
+        (row["opened_by"], row["opened_at"], row["business_date"]))
+    second = call.db.fetch_one("SELECT id FROM shifts ORDER BY id DESC LIMIT 1")["id"]
+    call.db.execute(
+        "INSERT INTO orders(invoice_no,shift_id,order_type,status,subtotal,total,payment_method,is_paid,"
+        "created_by_id,created_by_name,cashier_slot) VALUES(?,?,?,?,?,?,?,?,1,'c',1)",
+        ("X2", second, "takeaway", "completed", 50, 50, "cash", 1))
+    call.db.execute(
+        "INSERT INTO cash_transactions(shift_id,type,amount,description,category,user_id) "
+        "VALUES(?,?,?,?,?,1)", (second, "expense", 20, "y", "supplies"))
+
+    p = sheet_sync.build_payload(call.db, day)
+    assert p["shifts"] == [day, second]
+    assert p["total_sales"] == 555.0            # both shifts, not just the closing one
+    assert p["online_total"] == 405.0
+    assert p["expenses"] == [20.0]
+
+    # closing either shift writes the same business-date totals
+    other = sheet_sync.build_payload(call.db, second)
+    assert other["tab"] == p["tab"] and other["total_sales"] == p["total_sales"]
