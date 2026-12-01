@@ -40,6 +40,35 @@ _DEFAULT_DB_DIR = Path(__file__).resolve().parent.parent  # broast_pos/data/
 _DEFAULT_DB_PATH = str(_DEFAULT_DB_DIR / "broast_pos.db")
 
 
+def _safe_db_path_for_tests(db_path: str) -> str:
+    """In test mode, redirect the live-DB default path to ':memory:'.
+
+    When PYTEST_CURRENT_TEST is set (pytest sets it automatically) and
+    db_path resolves to the default on-disk path, return ':memory:' instead.
+    This prevents test code from touching the real database on the developer's
+    machine even when a test fixture forgets to supply an explicit path.
+
+    A warning is logged so the redirect is visible in the test output.
+    Explicit non-default paths (e.g. tmp_path / "t.db") are returned unchanged.
+    """
+    if "PYTEST_CURRENT_TEST" not in os.environ:
+        return db_path
+    try:
+        resolved = str(Path(db_path).resolve())
+        default = str(Path(_DEFAULT_DB_PATH).resolve())
+    except Exception:
+        return db_path
+    if resolved == default:
+        logger.warning(
+            "N1 guard: redirecting live DB path %r → ':memory:' in test suite. "
+            "Fix the test fixture to supply an explicit path.",
+            db_path,
+        )
+        return ":memory:"
+    return db_path
+
+
+
 class DatabaseConnection:
     """Thread-safe singleton wrapper around a single sqlite3.Connection.
 
@@ -70,7 +99,8 @@ class DatabaseConnection:
             with cls._lock:
                 # Double-checked locking
                 if cls._instance is None:
-                    cls._instance = cls(db_path or _DEFAULT_DB_PATH)
+                    resolved = _safe_db_path_for_tests(db_path or _DEFAULT_DB_PATH)
+                    cls._instance = cls(resolved)
         return cls._instance
 
     @classmethod
