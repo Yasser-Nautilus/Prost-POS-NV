@@ -203,7 +203,11 @@ class OwnerReports:
             "SELECT payment_method AS m, COUNT(*) AS n, COALESCE(SUM(total),0) AS t FROM orders "
             "WHERE shift_id = ? AND status != 'cancelled' AND is_paid = 1 "
             "GROUP BY payment_method ORDER BY t DESC", (day["id"],))
-        lines = [head, f"إجمالي المدفوع: {_egp(paid['t'])} ({paid['n']} أوردر)"]
+        drawer_pt = self._one(
+            "SELECT COALESCE(SUM(amount_pt),0) AS pt FROM cash_ledger WHERE day_id = ?",
+            (day["id"],))
+        lines = [head, f"إجمالي المدفوع: {_egp(paid['t'])} ({paid['n']} أوردر)",
+                 f"المتوقع في الدرج: {_egp(drawer_pt['pt'] / 100)}"]
         online = self._online(day["id"])
         shown_online = False
         for r in by_method:
