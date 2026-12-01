@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any
 
@@ -137,7 +138,8 @@ class OrderController:
             status=OrderStatus.NEW,
             cashier_slot=self._cashier_slot,
         )
-        self._active_draft_id = None
+        # Starting a new order clears the workspace: the old cart is discarded.
+        self._discard_active_draft()
         self._loaded_baseline = None
         self._current_order = order
         self._notify_order_changed()
@@ -278,6 +280,7 @@ class OrderController:
         """Set table number for dine-in orders."""
         if self._current_order:
             self._current_order.table_no = table_number
+            self._autosave_draft()
 
     def change_table(self, new_table_number: int) -> tuple[bool, str]:
         """Move the current order to a different table.
@@ -650,7 +653,7 @@ class OrderController:
         """
         order = self._order_svc.get_order_by_id(order_id)
         if order:
-            self._active_draft_id = None
+            self._shelve_active_draft()
             self._loaded_baseline = ParkedDraftRepository.encode(order)
             self._current_order = order
             self._amendment_tracker.snapshot(order.items)
@@ -664,7 +667,7 @@ class OrderController:
         """
         order = self._order_svc.get_order_by_table(table_number)
         if order:
-            self._active_draft_id = None
+            self._shelve_active_draft()
             self._loaded_baseline = ParkedDraftRepository.encode(order)
             self._current_order = order
             self._amendment_tracker.snapshot(order.items)
@@ -730,7 +733,6 @@ class OrderController:
             if not (reason or "").strip():
                 return False, REMOVAL_REASON_REQUIRED_MSG, True
 
-        from contextlib import nullcontext
         drafts = getattr(self, "_drafts", None)
         try:
             with drafts.transaction() if drafts else nullcontext():
@@ -1109,11 +1111,73 @@ class OrderController:
         }
 
     def _notify_order_changed(self) -> None:
-        if self._drafts is not None and self._active_draft_id is not None and self._current_order is not None:
-            with self._drafts.transaction():
-                self._drafts.save(self._draft_user_id, self._current_order, self._active_draft_id, self._loaded_baseline)
+        self._autosave_draft()
         if self._on_order_changed:
             self._on_order_changed()
+
+    def _autosave_draft(self) -> None:
+        """Keep the cart on disk so a crash or power cut never loses it (N13).
+
+        A new, unconfirmed cart gets its own durable draft as soon as it has an
+        item; every later change updates that draft. After a restart the cart is
+        in the cashier's parked list. ``confirm_order`` deletes the draft in the
+        same transaction that creates the order, so a recovered cart can never
+        be confirmed twice. A saved order that is only being viewed or paid is
+        not drafted; its edits are drafted once it was parked and resumed.
+        """
+        order = self._current_order
+        if self._drafts is None or order is None:
+            return
+        db = getattr(self._drafts, "_db", None)
+        # A busy database must not hold the cashier: wait at most 0.3 s, the
+        # next change of the cart saves it again.
+        wait = db.busy_timeout(300) if hasattr(db, "busy_timeout") else nullcontext()
+        try:
+            with wait:
+                self._write_draft(order)
+        except Exception:
+            # The cart stays usable in memory; only its crash copy is behind.
+            logger.exception("Autosaving the cart draft failed")
+
+    def _write_draft(self, order: Order) -> None:
+        if self._active_draft_id is not None:
+            with self._drafts.transaction():
+                if order.id is None and not order.items:
+                    # An emptied cart is nothing to recover.
+                    self._drafts.delete(self._draft_user_id, self._active_draft_id)
+                    self._active_draft_id = None
+                else:
+                    self._drafts.save(self._draft_user_id, order, self._active_draft_id, self._loaded_baseline)
+        elif order.id is None and order.items:
+            with self._drafts.transaction():
+                self._active_draft_id = self._drafts.save(self._draft_user_id, order, None, None)
+
+    def _shelve_active_draft(self) -> None:
+        """Move a drafted cart to the parked list before another order replaces it.
+
+        Its draft is already on disk; listing it keeps it visible instead of
+        silently replacing the cart the cashier was building.
+        """
+        if self._drafts is None or self._active_draft_id is None or self._current_order is None:
+            self._active_draft_id = None
+            return
+        self._autosave_draft()
+        if self._active_draft_id is not None:
+            self._parked_ids.append(self._active_draft_id)
+            self._parked_orders.append(self._current_order)
+            self._notify_parked_changed()
+        self._active_draft_id = None
+
+    def _discard_active_draft(self) -> None:
+        """Drop the draft of a cart the cashier cleared on purpose."""
+        if self._drafts is None or self._active_draft_id is None:
+            return
+        try:
+            with self._drafts.transaction():
+                self._drafts.delete(self._draft_user_id, self._active_draft_id)
+        except Exception:
+            logger.exception("Deleting the discarded cart draft failed")
+        self._active_draft_id = None
 
     def _notify_parked_changed(self) -> None:
         if self._on_parked_changed:

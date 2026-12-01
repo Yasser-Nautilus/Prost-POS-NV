@@ -249,6 +249,17 @@ class DatabaseConnection:
             finally:
                 self._tx_depth -= 1
 
+    @contextmanager
+    def busy_timeout(self, ms: int) -> Generator[None, None, None]:
+        """Use a shorter lock wait for best-effort writes, then restore the normal one."""
+        with self._operation_lock:
+            old = self._conn.execute("PRAGMA busy_timeout").fetchone()[0]
+            self._conn.execute(f"PRAGMA busy_timeout = {int(ms)}")
+            try:
+                yield
+            finally:
+                self._conn.execute(f"PRAGMA busy_timeout = {int(old)}")
+
     def begin(self) -> None:
         """Start an explicit transaction (DEFERRED by default in SQLite).
 

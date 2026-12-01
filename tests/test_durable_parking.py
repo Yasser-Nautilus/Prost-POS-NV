@@ -117,7 +117,8 @@ def test_park_write_failure_keeps_current_and_no_occupancy(env):
         call("park_order", ok=False)
     assert bridge._order_ctrl.current_order is not None
     assert call("get_parked_orders") == []
-    assert count(db, "parked_order_drafts") == 0
+    # The open cart keeps its crash-recovery draft (N13); parking just did not happen.
+    assert count(db, "parked_order_drafts") == 1
     assert count(db, "orders") == 0
 
 
