@@ -135,6 +135,9 @@ const ReprintButton: React.FC<{ order: any; onReprint: (id: number) => void; pri
 const KitchenReprintButton: React.FC<{ order: any }> = ({ order }) => {
   const [busy, setBusy] = useState(false);
   if (order.status === "cancelled") return null;
+  // kitchen_print: "failed" = retries used up, resend by hand; "pending" = queue still retrying.
+  const failed = order.kitchen_print === "failed";
+  const pending = order.kitchen_print === "pending";
   const send = async () => {
     if (busy) return;
     setBusy(true);
@@ -149,8 +152,10 @@ const KitchenReprintButton: React.FC<{ order: any }> = ({ order }) => {
     <button type="button" disabled={busy}
       onClick={(e) => { e.stopPropagation(); send(); }}
       aria-label={`إعادة إرسال الطلب ${order.invoice_no || order.id} للمطبخ`}
-      title="إعادة طباعة تذكرة المطبخ" className="inline-flex items-center gap-1 py-1.5 px-2 rounded-lg border border-brand-border/50 text-gray-300 hover:text-white hover:bg-brand-card disabled:opacity-40 text-xs">
-      {busy ? <Loader2 size={13} className="animate-spin" /> : <Printer size={13} />} مطبخ
+      title={failed ? "لم تُطبع تذكرة المطبخ — اضغط لإعادة الإرسال" : pending ? "جارٍ إعادة محاولة طباعة تذكرة المطبخ تلقائياً" : "إعادة طباعة تذكرة المطبخ"}
+      className={`inline-flex items-center gap-1 py-1.5 px-2 rounded-lg border text-xs disabled:opacity-40 hover:bg-brand-card ${
+        failed ? "border-brand-red/60 text-brand-red font-bold" : pending ? "border-amber-400/50 text-amber-300" : "border-brand-border/50 text-gray-300 hover:text-white"}`}>
+      {busy || pending ? <Loader2 size={13} className="animate-spin" /> : <Printer size={13} />} {failed ? "مطبخ!" : "مطبخ"}
     </button>
   );
 };
