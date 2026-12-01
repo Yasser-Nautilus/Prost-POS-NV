@@ -178,3 +178,7 @@ Based on file names, the test suite covers:
 - test_batch14_features.py: 14 tests. Figures: money/date format, expenses exclude delivery_fees, online includes the split online part. Offline: failed alert kept and sent once, alert queued while getUpdates is down, event while closed sent late at restart, no replay on a quiet restart, 24h expiry, late mark, offset saved, old button press, network drop keeps the update, repeated presses answered once. Old batch 9/11 assertions updated from 2-decimal money to whole numbers.
 
 - Batch 16: new `test_batch16_ticket_redesign.py` (12 cases): no scissors glyph, order number first and 12-hour time on receipts, kitchen rows without prices, driver slip order, sales report with payments/expenses and Arabic type names, a row shrinks instead of wrapping, rule and rows print through the dummy printer, missing libraries fail loudly, slot 2 falls back to cashier_1 with a warning, a configured slot 2 is still used, no cashier printer still fails. Existing print tests (batch date, H16, M7, trip slips) updated to the new 12-hour text and row layout.
+
+## Update 2026-12-01 (v20 → v21 migration fix)
+
+- New `test_regression_migration_v21_reversal_fk.py` (1 case): a v20 `cash_ledger` with a `SALE_CASH` row and a `REVERSAL` row that points at it migrates to the latest version, keeps both rows and the link, the rebuilt table references itself (not `cash_ledger_v21`), a `REFUND` entry is accepted afterwards, and `PRAGMA foreign_key_check` is clean. The test fails without the fix.
