@@ -489,3 +489,14 @@ AuditService
 - `printer_manager` owns a process-wide flag (`printers_enabled` / `set_printers_enabled`). Every print job returns success without touching hardware while it is off, and startup skips printer detection entirely.
 - `SettingsRepository` stores it as `printers_enabled` in `app_settings` (default: printers exist), `main._configure_printing` applies it before connecting anything, and the bridge's `get_app_settings` / `set_app_settings` read and write it (admin only, audited).
 - Tests: `tests/test_regression_h14_printer_lifecycle.py` covers the default, the round-trip, the invalid value, silent-success print jobs with no hardware, and startup skipping detection.
+
+## Update 2026-12-01 (batch 17, item 7: no order-type restriction per cashier)
+
+- `order_service.py`: `_enforce_station_routing()` became `_require_own_drawer()`. The counter/delivery station no longer restricts which order type a cashier may create — any cashier on any station can make dine-in, takeaway, pickup or delivery orders. The cashier name is already stored on every order, so the owner can see who made it.
+- Kept: a cashier still needs **their own** open drawer before creating an order (an order with no drawer behind it could be sent to the kitchen but never paid). Another cashier's drawer still does not count.
+- Tests: `TestStationRouting` in `tests/test_v2_phase2_sessions.py` now asserts counter→delivery, delivery→takeaway and delivery/counter→dine-in and pickup all succeed, and that the drawer rule still rejects.
+
+## Update 2026-12-01 (batch 17, item 2: bot sales message)
+
+- `operations/telegram_bot.py`: the sales message now prints `المتوقع في الدرج` right under the paid total. It is `SUM(cash_ledger.amount_pt)` for the business day, divided by 100 — the same figure the session screen shows as the expected drawer cash, not a second calculation.
+- `tests/test_batch9_features.py`: new test seeds a `SALE_CASH` ledger row and asserts the line appears with the right amount.
