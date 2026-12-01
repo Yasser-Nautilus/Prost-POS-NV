@@ -157,3 +157,72 @@ class TestH14BridgeExposesReadiness:
 
         assert resp["success"] is True
         assert resp["data"] == {}
+
+
+# ===========================================================================
+# Batch 17 item 4: one global "printers present" switch
+# ===========================================================================
+import contextlib as _contextlib
+
+import pytest as _pytest
+
+from broast_pos.data.repositories.settings_repository import SettingsRepository
+from broast_pos.infrastructure.printing import printer_manager as _pm_module
+
+
+class _FakeSettingsDB:
+    def __init__(self):
+        self.rows: dict[str, str] = {}
+
+    def fetch_one(self, sql, params=()):
+        key = params[0]
+        return None if key not in self.rows else {"value": self.rows[key]}
+
+    def execute(self, sql, params=()):
+        self.rows[params[0]] = params[1]
+
+    def transaction(self):
+        return _contextlib.nullcontext()
+
+
+@_pytest.fixture
+def printers_back_on():
+    yield
+    _pm_module.set_printers_enabled(True)
+
+
+def test_printers_enabled_setting_defaults_to_true_and_round_trips():
+    repo = SettingsRepository(_FakeSettingsDB())
+    assert repo.get_printers_enabled() is True          # nothing stored yet
+    assert repo.set_printers_enabled(False) is False
+    assert repo.get_printers_enabled() is False
+    assert repo.set_printers_enabled("1") is True
+    assert repo.get_printers_enabled() is True
+    with _pytest.raises(ValueError):
+        repo.set_printers_enabled(object())
+
+
+def test_print_jobs_are_silent_success_when_printers_are_disabled(printers_back_on):
+    manager = PrinterManager()          # no printers initialised at all
+    _pm_module.set_printers_enabled(False)
+
+    assert manager.print_kitchen_ticket_job({"invoice_no": 1}) is True
+    assert manager.print_receipt({"invoice_no": 1}) is True
+    assert manager.print_shift_summary({"grand_total": {}}, 1) is True
+    assert manager.print_driver_settlement_job({"driver_name": "x"}, 1) is True
+
+    # With printers on, the same manager (still holding no hardware) reports failure
+    _pm_module.set_printers_enabled(True)
+    assert manager.print_kitchen_ticket_job({"invoice_no": 1}) is False
+
+
+def test_startup_skips_printer_detection_when_setting_is_off(printers_back_on):
+    from broast_pos import main as main_module
+
+    manager = MagicMock()
+    with patch.object(SettingsRepository, "get_printers_enabled", return_value=False):
+        triggers = main_module._configure_printing(manager)
+
+    manager.initialise.assert_not_called()
+    assert _pm_module.printers_enabled() is False
+    assert triggers is not None

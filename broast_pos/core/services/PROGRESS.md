@@ -483,7 +483,12 @@ AuditService
 
 - `ReportService.generate_payment_breakdown_for_shift()`: a mixed-payment order is split by method (cash part and online part) like the day report and the Google Sheet, instead of counting the whole order under one method. Single-method orders are unchanged.
 
----
+## Update 2026-12-01 (batch 17, item 4: printers present / absent)
+
+- Settings has one switch: **الطابعات موجودة على الجهاز**. Unchecked means the shop has no printers, and the whole app keeps working — orders, day close and driver settlement never wait on paper or show a print error.
+- `printer_manager` owns a process-wide flag (`printers_enabled` / `set_printers_enabled`). Every print job returns success without touching hardware while it is off, and startup skips printer detection entirely.
+- `SettingsRepository` stores it as `printers_enabled` in `app_settings` (default: printers exist), `main._configure_printing` applies it before connecting anything, and the bridge's `get_app_settings` / `set_app_settings` read and write it (admin only, audited).
+- Tests: `tests/test_regression_h14_printer_lifecycle.py` covers the default, the round-trip, the invalid value, silent-success print jobs with no hardware, and startup skipping detection.
 
 ## Update 2026-12-01 (batch 17, item 7: no order-type restriction per cashier)
 

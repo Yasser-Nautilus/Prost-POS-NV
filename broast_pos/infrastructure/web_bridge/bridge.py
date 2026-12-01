@@ -1153,7 +1153,10 @@ class POSBridge(QObject):
                 )
 
                 repo = SettingsRepository(self._order_svc._db)
-                return json.dumps({"success": True, "data": {"table_count": repo.get_table_count()}})
+                return json.dumps({"success": True, "data": {
+                    "table_count": repo.get_table_count(),
+                    "printers_enabled": repo.get_printers_enabled(),
+                }})
 
             elif action == "set_app_settings":
                 if not self._current_user or self._current_user.role.value != "admin":
@@ -1167,7 +1170,19 @@ class POSBridge(QObject):
                     repo.set_table_count(payload.get("table_count"))
                     self._audit_event("settings_changed", "app_settings", None,
                                       after={"table_count": repo.get_table_count()})
-                return json.dumps({"success": True, "data": {"table_count": repo.get_table_count()}})
+                if "printers_enabled" in payload:
+                    from broast_pos.infrastructure.printing.printer_manager import (
+                        set_printers_enabled,
+                    )
+
+                    enabled = repo.set_printers_enabled(payload.get("printers_enabled"))
+                    set_printers_enabled(enabled)
+                    self._audit_event("settings_changed", "app_settings", None,
+                                      after={"printers_enabled": enabled})
+                return json.dumps({"success": True, "data": {
+                    "table_count": repo.get_table_count(),
+                    "printers_enabled": repo.get_printers_enabled(),
+                }})
 
             elif action in ("get_telegram_settings", "set_telegram_settings"):
                 # Batch 9 (item 9): owner bot token + allowed Telegram IDs.

@@ -106,8 +106,28 @@ def _configure_printing(printer_manager: PrinterManager) -> PrintTriggers:
 
     Extracted out of main() so tests can exercise this exact startup step
     (with a safe dummy transport) instead of re-implementing it.
+
+    Batch 17 item 4: an admin can mark the shop as having no printers. The
+    setting is applied before anything connects, so a printer-less shop never
+    waits on hardware or blocks an order, a close or a settlement.
     """
-    printer_manager.initialise()
+    from broast_pos.infrastructure.printing.printer_manager import (
+        set_printers_enabled,
+    )
+
+    try:
+        from broast_pos.data.repositories.settings_repository import (
+            SettingsRepository,
+        )
+
+        enabled = SettingsRepository().get_printers_enabled()
+    except Exception:  # a broken settings read must never stop startup
+        enabled = True
+    set_printers_enabled(enabled)
+    if enabled:
+        printer_manager.initialise()
+    else:
+        logger.info("Printers disabled in settings — skipping printer detection")
     return PrintTriggers(printer_manager)
 
 

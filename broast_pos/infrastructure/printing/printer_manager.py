@@ -60,6 +60,25 @@ def _job(printer):
     return getattr(printer, "job_lock", None) or contextlib.nullcontext()
 
 
+# Batch 17 item 4: one global switch for the whole app. A shop with no
+# printers (or an owner who turned printing off) must still take orders,
+# close the day and settle drivers — every print job then becomes a no-op
+# that reports success, so nothing waits on paper.
+_PRINTERS_ENABLED = True
+
+
+def set_printers_enabled(enabled: bool) -> None:
+    """Turn all printing on or off for this process."""
+    global _PRINTERS_ENABLED
+    _PRINTERS_ENABLED = bool(enabled)
+    logger.info("Printers %s", "enabled" if _PRINTERS_ENABLED else "disabled")
+
+
+def printers_enabled() -> bool:
+    """True when print jobs should actually reach hardware."""
+    return _PRINTERS_ENABLED
+
+
 class PrinterManager:
     """Central print routing — initialised once at app startup.
 
@@ -188,6 +207,8 @@ class PrinterManager:
         Thread-safe: kitchen lock prevents interleaved output from
         simultaneous cashier orders.
         """
+        if not printers_enabled():
+            return True
         if PRINTER_SIMULATE:
             return self._simulate_print("kitchen_ticket", order)
 
@@ -209,6 +230,8 @@ class PrinterManager:
         changes: list[dict[str, Any]],
     ) -> bool:
         """Print amendment kitchen ticket (تابع) → kitchen printer."""
+        if not printers_enabled():
+            return True
         if PRINTER_SIMULATE:
             return self._simulate_print("amendment_ticket", {"order": order, "changes": changes})
 
@@ -235,6 +258,8 @@ class PrinterManager:
             order: Order data dict.
             cashier_slot: 1 or 2.
         """
+        if not printers_enabled():
+            return True
         if PRINTER_SIMULATE:
             return self._simulate_print(f"receipt_slot{cashier_slot}", order)
 
@@ -256,6 +281,8 @@ class PrinterManager:
         shift_period: dict[str, str] | None = None,
     ) -> bool:
         """Print end-of-day sales report → cashier printer."""
+        if not printers_enabled():
+            return True
         if PRINTER_SIMULATE:
             return self._simulate_print(
                 "shift_summary", {"report": report, "shift_period": shift_period}
@@ -278,6 +305,8 @@ class PrinterManager:
         cashier_slot: int = 1,
     ) -> bool:
         """Print shift transfer report → cashier printer."""
+        if not printers_enabled():
+            return True
         if PRINTER_SIMULATE:
             return self._simulate_print("shift_transfer", transfer)
 
@@ -298,6 +327,8 @@ class PrinterManager:
         cashier_slot: int = 1,
     ) -> bool:
         """Print driver settlement receipt → cashier printer."""
+        if not printers_enabled():
+            return True
         if PRINTER_SIMULATE:
             return self._simulate_print("driver_settlement", settlement)
 
@@ -318,6 +349,8 @@ class PrinterManager:
         cashier_slot: int = 1,
     ) -> bool:
         """Print the driver's end-of-day settlement sheet → cashier printer."""
+        if not printers_enabled():
+            return True
         if PRINTER_SIMULATE:
             return self._simulate_print("driver_day_sheet", sheet)
 
@@ -338,6 +371,8 @@ class PrinterManager:
         cashier_slot: int = 1,
     ) -> bool:
         """Print end-of-day driver summary → cashier printer."""
+        if not printers_enabled():
+            return True
         if PRINTER_SIMULATE:
             return self._simulate_print("driver_summary", summary)
 
