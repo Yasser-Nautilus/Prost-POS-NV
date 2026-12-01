@@ -388,7 +388,11 @@ def print_kitchen_ticket(printer: EscPosPrinter, order: dict[str, Any]) -> bool:
     order_type_key = order.get("order_type", "dine_in")
     labels = ORDER_TYPE_LABELS.get(order_type_key, {"ar": "", "en": ""})
 
-    ok = _lr(printer, "", f"Station: {order.get('cashier_slot', '')}")
+    ok = True
+    if order.get("is_reprint"):
+        # The kitchen must see at once that this is not a new order to cook twice.
+        ok &= _center(printer, "إعادة طباعة / REPRINT", bold=True, scale=1.3)
+    ok &= _lr(printer, "", f"Station: {order.get('cashier_slot', '')}")
     type_line = f"{labels['en'].upper()} - {labels['ar']}" if labels["ar"] else labels["en"].upper()
     ok &= _center(printer, type_line, bold=True, scale=_KITCHEN_TYPE_SCALE)
     if order_type_key == "dine_in":

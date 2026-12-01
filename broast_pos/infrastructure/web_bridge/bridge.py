@@ -1278,7 +1278,7 @@ class POSBridge(QObject):
                             "confirm_order", "complete_payment", "complete_payment_split", "get_table_state",
                             "get_active_orders", "get_active_by_type", "get_order_history", "cancel_order",
                             "refund_order",
-                            "apply_discount", "reprint_receipt",
+                            "apply_discount", "reprint_receipt", "reprint_kitchen_ticket",
                             "load_order", "load_order_by_table", "save_amendment"):
                 if not self._order_ctrl:
                     return json.dumps({"success": False, "error": "يجب تسجيل الدخول أولاً"})
@@ -1577,6 +1577,10 @@ class POSBridge(QObject):
             if ok:
                 return json.dumps({"success": True, "message": msg})
             return json.dumps({"success": False, "message": msg, "error": msg})
+        elif action == "reprint_kitchen_ticket":
+            if not ctrl.reprint_kitchen_ticket(payload.get("order_id")):
+                return json.dumps({"success": False, "error": "تعذرت طباعة تذكرة المطبخ. افحص طابعة المطبخ وحاول مرة أخرى"})
+            return json.dumps({"success": True, "data": {"printed": True}})
         elif action == "reprint_receipt":
             printed = ctrl.reprint_receipt(payload.get("order_id"))
             if not printed:

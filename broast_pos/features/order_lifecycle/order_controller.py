@@ -991,6 +991,39 @@ class OrderController:
             )
         return printed
 
+    def reprint_kitchen_ticket(self, order_id: int) -> bool:
+        """Send a saved order to the kitchen printer again, marked as a reprint.
+
+        Recovery path when the kitchen ticket failed at confirm time: the order
+        is saved, so the cashier must be able to resend it once the printer is back.
+        """
+        if type(order_id) is not int or order_id <= 0:
+            raise ValueError("رقم الطلب غير صحيح")
+        actor = self._auth_svc.get_current_user()
+        if actor is None:
+            raise ValueError("يجب تسجيل الدخول أولاً")
+        order = self._order_svc.get_order_by_id(order_id)
+        if order is None:
+            raise ValueError("الطلب غير موجود")
+        if order.status == OrderStatus.CANCELLED:
+            raise ValueError("لا يمكن إرسال طلب ملغي إلى المطبخ")
+        order_dict = self._order_to_dict(order)
+        order_dict["is_reprint"] = True
+        printed = False
+        try:
+            printed = bool(self._print.on_order_created(order_dict))
+        except Exception:
+            logger.exception("Kitchen ticket reprint failed for order %s", order_id)
+        finally:
+            self._order_svc.audit_svc.log(
+                event_type=AuditEventType.KITCHEN_TICKET_REPRINTED,
+                user_id=actor.id, user_name=actor.display_name or actor.username,
+                order_id=order.id, entity_type="order", entity_id=order.id,
+                action="إعادة طباعة تذكرة المطبخ" if printed else "فشل إعادة طباعة تذكرة المطبخ",
+                details={"printed": printed, "invoice_no": order.invoice_no},
+            )
+        return printed
+
     def print_trip_slips(self, order_ids: list[int]) -> list[int]:
         """Print each order's delivery receipt for the driver (trip sent out).
 
