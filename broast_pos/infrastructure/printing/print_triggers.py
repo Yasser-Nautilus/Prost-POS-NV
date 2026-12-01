@@ -169,4 +169,10 @@ class PrintTriggers:
     ) -> bool:
         """Manual reprint of a customer receipt from Reports View."""
         logger.info("Print trigger: reprint receipt for order #%s → slot %d", order.get("invoice_no"), cashier_slot)
+        is_busy = getattr(self._pm, "is_busy", None)
+        role = {1: "cashier_1", 2: "cashier_2"}.get(cashier_slot, "cashier_1")
+        if is_busy is not None and is_busy(role):
+            # A late receipt is still on its way out: a copy now could print twice.
+            logger.warning("Receipt reprint refused: printer %s is still busy", role)
+            return False
         return self._pm.print_receipt({**order, "is_copy": True}, cashier_slot)
