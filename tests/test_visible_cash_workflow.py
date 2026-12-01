@@ -262,9 +262,14 @@ def test_visible_occupied_table_opens_existing_order_for_append(qapp, monkeypatc
 
 @pytest.fixture(scope="module")
 def history_page(tmp_path_factory):
+    import shutil
     import subprocess
+    # Resolve npm through PATH so Windows finds npm.cmd (a bare "npm" only works on POSIX).
+    npm = shutil.which("npm")
+    if npm is None:
+        pytest.skip("npm is not on PATH")
     output = tmp_path_factory.mktemp("history-ui")
-    subprocess.run(["npm", "exec", "vite", "build", "--", "--config", "vite.history-test.config.ts",
+    subprocess.run([npm, "exec", "vite", "build", "--", "--config", "vite.history-test.config.ts",
                     "--outDir", str(output), "--emptyOutDir"], cwd=ROOT / "frontend", check=True,
                    capture_output=True, text=True)
     pages = list(output.rglob("index.html"))

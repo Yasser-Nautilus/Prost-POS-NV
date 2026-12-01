@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -24,17 +25,50 @@ def env():
     return scope_env.__wrapped__()
 
 
-@pytest.fixture
-def cairo_timezone():
-    old = os.environ.get("TZ")
-    os.environ["TZ"] = "Africa/Cairo"
-    time.tzset()
-    yield
-    if old is None:
+def _set_tz(value):
+    if value is None:
         os.environ.pop("TZ", None)
     else:
-        os.environ["TZ"] = old
-    time.tzset()
+        os.environ["TZ"] = value
+    tzset = getattr(time, "tzset", None)  # POSIX only; Windows has no time.tzset
+    if tzset is not None:
+        tzset()
+
+
+def _localtime_shifts_wall_time():
+    """True when SQLite's 'localtime' moves a timestamp, i.e. the process is not on UTC.
+
+    The legacy back-fill guards below only catch a double conversion if it
+    would change the date, so they need a non-UTC local timezone.
+    """
+    conn = sqlite3.connect(":memory:")
+    try:
+        return conn.execute("SELECT datetime('2026-03-10 23:30:00','localtime')").fetchone()[0] != "2026-03-10 23:30:00"
+    finally:
+        conn.close()
+
+
+@pytest.fixture
+def cairo_timezone():
+    """Run in Cairo time where the platform can switch zones (POSIX tzset).
+
+    Windows cannot switch the process timezone from a test; there the test
+    runs in the PC's own zone, which on the restaurant PC is Cairo.
+    """
+    old = os.environ.get("TZ")
+    if hasattr(time, "tzset"):
+        _set_tz("Africa/Cairo")
+    try:
+        yield
+    finally:
+        if hasattr(time, "tzset"):
+            _set_tz(old)
+
+
+@pytest.fixture
+def non_utc_timezone(cairo_timezone):
+    if not _localtime_shifts_wall_time():
+        pytest.skip("local timezone is UTC and this platform has no time.tzset to switch it")
 
 
 def test_new_shift_has_local_business_date(env, cairo_timezone):
@@ -47,7 +81,7 @@ def test_new_shift_has_local_business_date(env, cairo_timezone):
 
 
 @pytest.mark.parametrize("opened", ["2026-03-10 23:30:00", "2026-08-10 23:30:00", "2026-03-11T00:30:00"])
-def test_legacy_v4_backfill_does_not_convert_local_time_twice(env, cairo_timezone, opened):
+def test_legacy_v4_backfill_does_not_convert_local_time_twice(env, non_utc_timezone, opened):
     ctrl, _, _ = env
     db = ctrl._report_svc._orders._db
     db.execute("UPDATE shifts SET business_date=NULL,opened_at=? WHERE id=1", (opened,))
@@ -56,7 +90,7 @@ def test_legacy_v4_backfill_does_not_convert_local_time_twice(env, cairo_timezon
     assert db.fetch_one("SELECT business_date FROM shifts WHERE id=1")["business_date"] == opened[:10]
 
 
-def test_v12_fills_only_null_dates_and_preserves_existing_choices(env, cairo_timezone):
+def test_v12_fills_only_null_dates_and_preserves_existing_choices(env, non_utc_timezone):
     ctrl, _, _ = env
     db = ctrl._report_svc._orders._db
     db.execute("UPDATE shifts SET business_date=NULL,opened_at='2026-03-10 23:30:00' WHERE id=1")

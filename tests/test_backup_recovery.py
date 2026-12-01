@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import sqlite3
 from unittest.mock import patch
 
@@ -74,6 +75,22 @@ def test_restore_copy_preserves_rows_and_source_and_can_be_reopened(source, tmp_
     candidate.close()
 
 
+def _link_to(link, target):
+    """Point ``link`` at ``target``: a symlink where the OS allows it.
+
+    Windows only lets an admin or Developer Mode create symlinks (WinError
+    1314). There the test uses a hard link instead: it is the same kind of
+    alias to the existing file, and the O_EXCL guard must reject it too.
+    Linux and macOS keep testing the symlink case.
+    """
+    try:
+        link.symlink_to(target)
+    except OSError:
+        if os.name != "nt":
+            raise
+        os.link(target, link)
+
+
 @pytest.mark.parametrize("operation", [backup, restore])
 def test_never_overwrites_existing_destination_or_source(source, tmp_path, operation):
     path, _ = source
@@ -85,7 +102,7 @@ def test_never_overwrites_existing_destination_or_source(source, tmp_path, opera
         operation(path, existing)
     assert existing.read_bytes() == b"preserve existing destination"
     link = tmp_path / "link.db"
-    link.symlink_to(existing)
+    _link_to(link, existing)
     with pytest.raises(FileExistsError):
         operation(path, link)
     assert existing.read_bytes() == b"preserve existing destination"
