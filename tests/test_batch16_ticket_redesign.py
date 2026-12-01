@@ -168,3 +168,69 @@ def test_no_cashier_printer_at_all_still_fails_loudly(caplog):
     with caplog.at_level(logging.ERROR):
         assert pm.print_receipt(ORDER, cashier_slot=2) is False
     assert "not configured" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Batch 17: kitchen ticket header — order type (and the dine-in table) as the
+# big lines above the order number, on every order type.
+# ---------------------------------------------------------------------------
+
+def _kitchen_order(**kw):
+    order = dict(ORDER)
+    order.update({
+        "order_type": "dine_in", "table_no": "7", "invoice_no": "1042",
+        "cashier_slot": 1, "cashier_name": "أحمد",
+        "items": [
+            {"product_name": "بروست ربع", "quantity": 2, "notes": ""},
+            {"product_name": "شيش طاووق", "quantity": 1, "notes": "بدون بصل"},
+        ],
+    })
+    order.update(kw)
+    return order
+
+
+def _header_lines(p):
+    return [cell for cells, _ in p.rows for cell in cells if cell]
+
+
+def _scales(p):
+    return {cells[0]: style.get("scale", 1.0) for cells, style in p.rows if cells}
+
+
+def test_batch17_dinein_header_is_type_then_table_then_order_number():
+    p = Rows()
+    assert rt.print_kitchen_ticket(p, _kitchen_order())
+    lines = _header_lines(p)
+    assert lines[0] == "Station: 1"
+    assert lines[1] == "DINE IN - صالة"
+    assert lines[2] == "Table: 7"
+    assert lines[3] == "Order NO: 1042"
+    assert lines[4] == "Cashier: أحمد"
+    scales = _scales(p)
+    assert scales["DINE IN - صالة"] == rt._KITCHEN_TYPE_SCALE
+    assert scales["Table: 7"] == rt._KITCHEN_TABLE_SCALE
+    assert scales["Order NO: 1042"] == 2.0
+    assert p.rules == 2 and p.cuts == 1
+
+
+@pytest.mark.parametrize(("order_type", "label"), [
+    ("delivery", "DELIVERY - دليفري"),
+    ("takeaway", "TAKEAWAY - تيك اواي"),
+    ("pickup", "PICKUP - استلام محل"),
+])
+def test_batch17_every_order_type_names_itself_above_the_order_number(order_type, label):
+    p = Rows()
+    assert rt.print_kitchen_ticket(p, _kitchen_order(order_type=order_type, invoice_no="1043"))
+    lines = _header_lines(p)
+    assert lines[1] == label
+    assert lines[2] == "Order NO: 1043"
+    assert not any(line.startswith("Table:") for line in lines)
+
+
+def test_batch17_kitchen_ticket_still_prints_no_money():
+    p = Rows()
+    order = _kitchen_order(total=660, payment_method="cash", amount_paid=660)
+    order["items"][0]["unit_price"] = 215
+    assert rt.print_kitchen_ticket(p, order)
+    assert "660" not in p.text and "215" not in p.text
+    assert "Payment:" not in p.text and "Total" not in p.text
