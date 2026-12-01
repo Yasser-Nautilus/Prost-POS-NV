@@ -54,6 +54,11 @@ export function DriverSettlementView({ currentUser: _currentUser, onDaySettled }
   const [dayBusy, setDayBusy] = useState(false);
   const [dayMessage, setDayMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [confirmDay, setConfirmDay] = useState(false);
+  // Batch 17 item 5: tick trips and settle the ticked ones as one settlement
+  const [checkedTrips, setCheckedTrips] = useState<Set<number>>(new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchMessage, setBatchMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [confirmBatch, setConfirmBatch] = useState(false);
 
   const loadDrivers = useCallback(async () => {
     setLoading(true);
@@ -178,6 +183,64 @@ export function DriverSettlementView({ currentUser: _currentUser, onDaySettled }
     }
   };
 
+  // ── Batch (tick) settlement — batch 17 item 5 ──────────────────────────
+  const unsettledTrips: any[] = (allTripsPreview?.trips || []).filter((t: any) => !t.is_settled);
+  const selectedTrips = unsettledTrips.filter((t: any) => checkedTrips.has(t.trip_id));
+  const allChecked = unsettledTrips.length > 0 && selectedTrips.length === unsettledTrips.length;
+  const selectedCash = selectedTrips.reduce((sum: number, t: any) => sum + (t.cash || 0), 0);
+  const selectedFees = selectedTrips.reduce((sum: number, t: any) => sum + (t.fees || 0), 0);
+
+  const toggleTrip = (tripId: number) => {
+    setCheckedTrips((prev) => {
+      const next = new Set(prev);
+      if (next.has(tripId)) next.delete(tripId); else next.add(tripId);
+      return next;
+    });
+    setConfirmBatch(false);
+  };
+
+  const toggleAllTrips = () => {
+    setCheckedTrips(allChecked ? new Set() : new Set(unsettledTrips.map((t: any) => t.trip_id)));
+    setConfirmBatch(false);
+  };
+
+  /** Settle every ticked trip as ONE settlement, then print one receipt. */
+  const handleSettleSelected = async () => {
+    if (!selectedDriver || selectedTrips.length === 0) return;
+    const ids = selectedTrips.map((t: any) => t.trip_id);
+    setBatchBusy(true);
+    setBatchMessage(null);
+    try {
+      const result = await bridge.call("settle_driver", {
+        driver_id: selectedDriver.id,
+        trip_ids: ids,
+        expected_day_id: allTripsPreview?.day_id,
+      });
+      let printed = true;
+      try {
+        const res = await bridge.call<{ printed: boolean }>("print_trips_sheet", {
+          driver_id: selectedDriver.id,
+          trip_ids: ids,
+          expected_day_id: allTripsPreview?.day_id,
+        });
+        printed = res?.printed !== false;
+      } catch { printed = false; }
+      setBatchMessage({
+        kind: "ok",
+        text: `تمت تسوية ${ids.length} رحلة بإجمالي ${fmtEGP(result?.cash_collected ?? selectedCash)}`
+          + (printed ? " وطباعة الإيصال" : " — لكن تعذرت طباعة الإيصال (اطبع من جديد)"),
+      });
+      setCheckedTrips(new Set());
+      setConfirmBatch(false);
+      await handleBackToTrips();
+    } catch (e: any) {
+      setBatchMessage({ kind: "error", text: e.message || "فشل تسوية الرحلات المحددة" });
+      setConfirmBatch(false);
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
   const handleReset = () => {
     setSelectedDriver(null);
     setAllTripsPreview(null);
@@ -186,6 +249,9 @@ export function DriverSettlementView({ currentUser: _currentUser, onDaySettled }
     setTripsError(null);
     setSuccessData(null);
     setSelectedTripId(null);
+    setCheckedTrips(new Set());
+    setBatchMessage(null);
+    setConfirmBatch(false);
     setViewState("select_driver");
     loadDrivers();
   };
@@ -447,9 +513,22 @@ export function DriverSettlementView({ currentUser: _currentUser, onDaySettled }
             </div>
           ) : (
             <div className="space-y-4">
-              <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-4">
-                رحلات اليوم — اضغط لتسوية رحلة بعينها
-              </h3>
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                  رحلات اليوم — علّم على اللي عايز تسوّيه، أو سوي رحلة بعينها
+                </h3>
+                {unsettledTrips.length > 0 && (
+                  <label className="flex items-center gap-2 text-xs font-bold text-gray-300 cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={allChecked}
+                      onChange={toggleAllTrips}
+                      className="h-4 w-4 accent-brand-red"
+                    />
+                    تحديد الكل ({unsettledTrips.length})
+                  </label>
+                )}
+              </div>
               {allTripsPreview?.trips?.map((trip: any, idx: number) => {
                 const isSettled = trip.is_settled ?? false;
                 return (
@@ -464,6 +543,15 @@ export function DriverSettlementView({ currentUser: _currentUser, onDaySettled }
                     {/* Trip header row */}
                     <div className="flex items-center justify-between mb-3">
                       <div className="flex items-center gap-3">
+                        {!isSettled && (
+                          <input
+                            type="checkbox"
+                            checked={checkedTrips.has(trip.trip_id)}
+                            onChange={() => toggleTrip(trip.trip_id)}
+                            aria-label={`تحديد رحلة ${idx + 1}`}
+                            className="h-5 w-5 accent-brand-red shrink-0 cursor-pointer"
+                          />
+                        )}
                         <div className={`h-9 w-9 rounded-xl flex items-center justify-center font-black text-sm ${
                           isSettled
                             ? "bg-gray-700 text-gray-400"
@@ -540,6 +628,46 @@ export function DriverSettlementView({ currentUser: _currentUser, onDaySettled }
                   </div>
                 );
               })}
+
+              {/* Batch 17 item 5: settle the ticked trips as one settlement */}
+              {(selectedTrips.length > 0 || batchMessage) && (
+                <div className="mt-6 rounded-2xl border-2 border-green-500/40 bg-green-900/10 p-5 space-y-3" aria-label="تسوية الرحلات المحددة">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-white font-bold">المحدد: {selectedTrips.length} رحلة</p>
+                      <p className="text-xs text-gray-400 mt-1">
+                        نقدي مستلم من الرحلات المحددة — رسومها {fmtEGP(selectedFees)} تُدفع في تسوية آخر اليوم
+                      </p>
+                    </div>
+                    <span className="text-2xl font-black text-green-400 font-mono shrink-0">
+                      {fmtEGP(selectedCash)}
+                    </span>
+                  </div>
+                  {batchMessage && (
+                    <div role="status" className={`rounded-xl px-3 py-2 text-sm ${batchMessage.kind === "ok" ? "bg-green-900/20 text-green-300 border border-green-700/30" : "bg-red-950/30 text-red-300 border border-red-900/40"}`}>
+                      {batchMessage.text}
+                    </div>
+                  )}
+                  {selectedTrips.length > 0 && (confirmBatch ? (
+                    <div className="flex gap-2">
+                      <button onClick={handleSettleSelected} disabled={batchBusy}
+                        className="flex-1 py-3 bg-green-500 text-brand-dark font-bold rounded-xl disabled:opacity-50 flex items-center justify-center gap-2">
+                        {batchBusy ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle size={16} />}
+                        تأكيد: تسوية {selectedTrips.length} رحلة وإصدار إيصال
+                      </button>
+                      <button onClick={() => setConfirmBatch(false)} disabled={batchBusy}
+                        className="px-5 py-3 bg-brand-card border border-brand-border text-gray-300 font-bold rounded-xl">
+                        تراجع
+                      </button>
+                    </div>
+                  ) : (
+                    <button onClick={() => setConfirmBatch(true)} disabled={batchBusy}
+                      className="w-full py-3 bg-green-500 text-brand-dark font-bold rounded-xl disabled:opacity-50 flex items-center justify-center gap-2">
+                      <Wallet size={16} /> تسوية الرحلات المحددة
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* CHANGED: daily delivery-fee total for the driver — the cash to
                   hand over at the end of the day ("take 35 today"). Sums the
