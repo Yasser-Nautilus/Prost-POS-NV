@@ -12,6 +12,7 @@ from typing import Any
 
 from broast_pos.core.models.customer import Customer, CustomerAddress, Zone
 from broast_pos.core.phone import INVALID_PHONE_MSG, normalize_egyptian_mobile
+from broast_pos.core.policies.input_values import MAX_DELIVERY_FEE_EGP, money_field
 from broast_pos.data.repositories.customer_repository import CustomerRepository
 
 
@@ -225,8 +226,7 @@ class CustomerService:
         name = name.strip()
         if not name:
             raise ValueError("اسم المنطقة مطلوب")
-        if delivery_fee < 0:
-            raise ValueError("رسوم التوصيل يجب أن تكون أكبر من أو تساوي صفر")
+        delivery_fee = money_field(delivery_fee, field_name="رسوم التوصيل", max_egp=MAX_DELIVERY_FEE_EGP)
 
         self._ensure_zone_name_free(name)
         zone = Zone(name=name, delivery_fee=delivery_fee, is_active=True)
@@ -259,10 +259,7 @@ class CustomerService:
             zone.name = name
 
         if delivery_fee is not None:
-            if delivery_fee < 0:
-                raise ValueError(
-                    "رسوم التوصيل يجب أن تكون أكبر من أو تساوي صفر"
-                )
+            delivery_fee = money_field(delivery_fee, field_name="رسوم التوصيل", max_egp=MAX_DELIVERY_FEE_EGP)
             zone.delivery_fee = delivery_fee
 
         if is_active is not None:

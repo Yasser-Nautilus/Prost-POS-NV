@@ -8,9 +8,8 @@ Search must be instant (<100ms at 300+ orders/day).
 
 from __future__ import annotations
 
-import math
-
 from broast_pos.core.models.product import Category, Product
+from broast_pos.core.policies.input_values import money_field
 from broast_pos.data.repositories.product_repository import ProductRepository
 
 MAX_PRODUCT_PRICE = 50_000.0
@@ -144,12 +143,13 @@ class ProductService:
         if isinstance(price, bool):
             raise ValueError(PRICE_VALIDATION_MESSAGE)
         try:
-            value = float(price)
+            coerced = float(price)
         except (ValueError, TypeError, OverflowError):
             raise ValueError(PRICE_VALIDATION_MESSAGE) from None
-        if not math.isfinite(value) or not 0 <= value <= MAX_PRODUCT_PRICE:
-            raise ValueError(PRICE_VALIDATION_MESSAGE)
-        return value
+        try:
+            return money_field(coerced, field_name="سعر المنتج", max_egp=MAX_PRODUCT_PRICE)
+        except ValueError:
+            raise ValueError(PRICE_VALIDATION_MESSAGE) from None
 
     def _ensure_unique_name(self, name: str, exclude_id: int | None = None) -> None:
         """Block a second active product with the same name (case-insensitive)."""

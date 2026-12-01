@@ -133,6 +133,7 @@ class FinancialController:
         description: str,
         category: str,
         user_id: int,
+        manager_pin: str | None = None,
     ) -> dict[str, Any]:
         """Record an expense."""
         try:
@@ -142,6 +143,7 @@ class FinancialController:
                 description=description,
                 category=category,
                 user_id=user_id,
+                manager_pin=manager_pin,
             )
             return {
                 "id": exp.id,

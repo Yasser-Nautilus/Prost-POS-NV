@@ -24,7 +24,7 @@ from broast_pos.core.models.order import (
     PaymentMethod,
 )
 from broast_pos.core.policies.discount import compute_discount, rescale_discount
-from broast_pos.core.policies.input_values import unit_count
+from broast_pos.core.policies.input_values import MAX_TIP_EGP, money_field, unit_count
 from broast_pos.core.services.audit_service import AuditService
 from broast_pos.data.repositories.audit_repository import AuditRepository
 from broast_pos.data.repositories.order_repository import OrderRepository
@@ -508,8 +508,7 @@ class OrderService:
                 "الطلب مدفوع بالفعل — لا يمكن إعادة المعالجة بمبلغ مختلف"
             )
 
-        if tip_amount < 0:
-            raise ValueError("الإكرامية لا يمكن أن تكون سالبة")
+        tip_amount = money_field(tip_amount, field_name="الإكرامية", max_egp=MAX_TIP_EGP)
 
         # Item 8: the online-payment fee depends on the method chosen now, so
         # fix the method first and recompute the bill (fee goes into total).
@@ -783,6 +782,130 @@ class OrderService:
             after={"status": OrderStatus.CANCELLED.value},
             details={"reason": reason, "was_completed": was_completed},
         )
+
+        return saved
+
+    # ------------------------------------------------------------------
+    # Refund order (N9/N14)
+    # ------------------------------------------------------------------
+
+    def refund_order(
+        self,
+        order_id: int,
+        manager_pin: str | None = None,
+        user_id: int | None = None,
+    ) -> Order:
+        """Full-order refund — requires manager/admin PIN.
+
+        Only a fully paid, completed, not-yet-refunded order can be refunded.
+        Reverses the cash-ledger effect (SALE_CASH + TIP_CASH entries, if any),
+        marks the order is_refunded=True, and writes an ORDER_REFUNDED audit entry.
+        For non-cash orders (VISA/ONLINE) no ledger entries are created since
+        those payment methods never entered the physical cash drawer.
+
+        All changes are atomic: a failure rolls back everything.
+
+        Raises:
+            ValueError: order not found, not paid, not completed, or already refunded.
+            PermissionError: invalid or missing manager PIN.
+        """
+        import datetime as _dt
+
+        from broast_pos.core.models.cashier_session import (
+            CashLedgerEntry,
+            LedgerEntryType,
+        )
+
+        order = self._orders.get_by_id(order_id)
+        if order is None:
+            raise ValueError(f"الطلب #{order_id} غير موجود")
+
+        if not order.is_paid:
+            raise ValueError("لا يمكن استرداد طلب غير مدفوع — فقط الطلبات المدفوعة قابلة للاسترداد")
+
+        if order.status != OrderStatus.COMPLETED:
+            raise ValueError(
+                f"لا يمكن استرداد طلب بحالة '{order.status.value}' — يجب أن يكون الطلب مكتملاً"
+            )
+
+        if order.is_refunded:
+            raise ValueError(f"الطلب #{order.invoice_no} مُسترد بالفعل في {order.refunded_at}")
+
+        manager = self._verify_manager_pin(manager_pin)
+
+        now = _dt.datetime.now().isoformat()
+        order.is_refunded = True
+        order.refunded_at = now
+
+        with self._db.transaction():
+            saved = self._orders.save(order)
+
+            # Reverse cash-ledger entries only for cash payments.
+            # VISA/ONLINE payments never enter the physical drawer (FR-CASH-4).
+            if self._ledger is not None and order.payment_method == PaymentMethod.CASH:
+                sale_entry = self._ledger.get_entry_by_order(order.id, LedgerEntryType.SALE_CASH)
+                if sale_entry is not None:
+                    target_session_id = self._resolve_refund_session_id(sale_entry)
+                    if target_session_id is None:
+                        raise ValueError(
+                            f"لا يمكن استرداد الطلب #{order.invoice_no} — لا توجد وردية "
+                            "صندوق مفتوحة لتسجيل المبلغ المرتجع"
+                        )
+                    self._ledger.append(CashLedgerEntry(
+                        id=None,
+                        day_id=sale_entry.day_id,
+                        session_id=target_session_id,
+                        entry_type=LedgerEntryType.REFUND,
+                        amount_pt=-abs(sale_entry.amount_pt),
+                        order_id=order.id,
+                        reverses_entry_id=sale_entry.id,
+                        actor_id=manager.id,
+                        approved_by=manager.id,
+                        reason=f"استرداد طلب #{order.invoice_no}",
+                        created_at=now,
+                    ))
+
+                tip_entry = self._ledger.get_entry_by_order(order.id, LedgerEntryType.TIP_CASH)
+                if tip_entry is not None:
+                    target_session_id = self._resolve_refund_session_id(tip_entry)
+                    if target_session_id is None:
+                        raise ValueError(
+                            f"لا يمكن استرداد إكرامية الطلب #{order.invoice_no} — لا توجد وردية "
+                            "صندوق مفتوحة"
+                        )
+                    self._ledger.append(CashLedgerEntry(
+                        id=None,
+                        day_id=tip_entry.day_id,
+                        session_id=target_session_id,
+                        entry_type=LedgerEntryType.REFUND,
+                        amount_pt=-abs(tip_entry.amount_pt),
+                        order_id=order.id,
+                        reverses_entry_id=tip_entry.id,
+                        actor_id=manager.id,
+                        approved_by=manager.id,
+                        reason=f"استرداد إكرامية طلب #{order.invoice_no}",
+                        created_at=now,
+                    ))
+
+            self._audit_svc.log(
+                event_type=AuditEventType.ORDER_REFUNDED,
+                user_id=manager.id,
+                user_name=manager.display_name or manager.username or "",
+                order_id=order_id,
+                entity_type="order",
+                entity_id=order_id,
+                action="استرداد طلب مكتمل",
+                details={
+                    "invoice_no": order.invoice_no,
+                    "total": order.total,
+                    "tip_amount": order.tip_amount,
+                    "payment_method": order.payment_method.value if order.payment_method else None,
+                    "approved_by_id": manager.id,
+                    "approved_by_name": manager.display_name or manager.username,
+                    "cashier_id": user_id,
+                    "refunded_at": now,
+                },
+            )
 
         return saved
 

@@ -184,8 +184,8 @@ class TestLoginThrottle:
                 pass
         # Fake time elapsed past lockout window
         key = f"uid:{user.id}"
-        count, first_ts = svc._throttle[key]
-        svc._throttle[key] = (count, first_ts - _LOCKOUT_SECONDS - 1)
+        count, first_ts, cycles = svc._throttle[key]
+        svc._throttle[key] = (count, first_ts - _LOCKOUT_SECONDS - 1, cycles)
         # Should NOT raise throttle error now (lockout expired)
         with pytest.raises(ValueError, match="PIN"):  # original PIN error, not throttle
             svc.login(user_id=1, pin="WRONG")
@@ -243,7 +243,7 @@ class TestVerifyPinThrottle:
         svc = _auth_svc(users_by_pin={pin_hash: cashier})
         result = svc.verify_pin("1111")
         assert result is None   # wrong role — not authorized
-        count, _ = svc.get_throttle_state("manager-override")
+        count, _ = svc.get_throttle_state("manager-override:anonymous")
         assert count >= 1
 
     def test_verify_pin_success_resets_throttle(self):
@@ -256,7 +256,7 @@ class TestVerifyPinThrottle:
         # Now succeed
         result = svc.verify_pin("9999")
         assert result is not None
-        _, locked = svc.get_throttle_state("manager-override")
+        _, locked = svc.get_throttle_state("manager-override:anonymous")
         assert not locked
 
 

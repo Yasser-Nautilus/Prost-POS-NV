@@ -37,6 +37,7 @@ class LedgerEntryType(str, Enum):
     EXPENSE          = "EXPENSE"           # (−) expense paid from drawer
     CASH_DROP        = "CASH_DROP"         # (−) withdrawal to safe (manager)
     REVERSAL         = "REVERSAL"          # (−) reversal of a previous entry (PIN+reason)
+    REFUND           = "REFUND"            # (−) post-completion refund of a paid order (N9/N14)
     ADJUSTMENT       = "ADJUSTMENT"        # (±) discrepancy at count (recorded under cashier)
 
 

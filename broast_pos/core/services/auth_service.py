@@ -33,8 +33,17 @@ logger = logging.getLogger(__name__)
 # B-08 constants
 _PIN_MIN_LENGTH: int = 4
 _PIN_MIN_LENGTH_MANAGER: int = 6  # M5: managers/admins hold the override PIN — a longer PIN
-_MAX_ATTEMPTS: int = 5      # failures before lockout
-_LOCKOUT_SECONDS: int = 30  # lockout window
+_MAX_ATTEMPTS: int = 5        # failures before lockout
+_LOCKOUT_SECONDS: int = 30    # base lockout window (cycle 0)
+_MAX_LOCKOUT_SECONDS: int = 300  # cap for progressive backoff (N7/M5)
+
+
+def _lockout_duration(cycles: int) -> int:
+    """Progressive lockout: doubles each cycle, capped at _MAX_LOCKOUT_SECONDS.
+
+    cycle 0 → 30s, 1 → 60s, 2 → 120s, 3 → 240s, 4+ → 300s.
+    """
+    return min(_LOCKOUT_SECONDS * (2 ** cycles), _MAX_LOCKOUT_SECONDS)
 
 
 def _is_trivial_pin(pin: str) -> bool:
@@ -143,12 +152,12 @@ class AuthService:
         self._current_user: User | None = None
         # H20: PIN fingerprint the active session logged in with
         self._session_credential: tuple[str, str | None] | None = None
-        # B-08: in-memory throttle store — {identifier: (failure_count, first_failure_ts)}
+        # B-08: in-memory throttle store — {identifier: (failure_count, first_failure_ts, cycles)}
         # H18: identifier is a stable, non-guess-derived label — str(user_id)
         # for login(), a fixed per-surface label for the pin-only paths
         # (never a hash of the guessed PIN; see login_by_pin/verify_pin).
         # Resets on process restart (acceptable for a local POS).
-        self._throttle: dict[str, tuple[int, float]] = {}
+        self._throttle: dict[str, tuple[int, float, int]] = {}
         # Optional audit repository for authentication and user creation events
         self._audit = None  # injected via set_audit() after construction
 
@@ -293,16 +302,16 @@ class AuthService:
     def verify_pin(self, pin: str) -> User | None:
         """Verify a PIN belongs to a MANAGER or ADMIN user.
 
-        H18: throttled by a single key for this override surface, not by
-        the guessed PIN (see login_by_pin for why a guess-derived key
-        defeats the lockout). Used for override actions: cashier types the
-        manager's PIN, system identifies the manager and authorizes the
-        action.
+        N6/L3: throttled per requesting cashier — the key is scoped to the
+        currently logged-in user so one cashier's failed attempts cannot lock
+        every manager override out system-wide. Falls back to the anonymous
+        sentinel when no session is active (login screen overrides).
 
         Returns:
             The manager/admin User if PIN is valid, None otherwise.
         """
-        key = "manager-override"
+        requester_id = self._current_user.id if self._current_user else "anonymous"
+        key = f"manager-override:{requester_id}"
         self._check_throttle(key)
 
         user = self._find_user_by_pin(pin)
@@ -814,29 +823,32 @@ class AuthService:
         # monotonic clock for the in-memory fallback, as before.
         return time.time() if self._throttle_db() is not None else time.monotonic()
 
-    def _get_throttle_record(self, key: str) -> tuple[int, float] | None:
+    def _get_throttle_record(self, key: str) -> tuple[int, float, int] | None:
         db = self._throttle_db()
         if db is None:
             return self._throttle.get(key)
         row = db.fetch_one(
-            "SELECT attempt_count, first_attempt_at FROM auth_throttle WHERE throttle_key = ?",
+            "SELECT attempt_count, first_attempt_at, lockout_cycles "
+            "FROM auth_throttle WHERE throttle_key = ?",
             (key,),
         )
         if row is None:
             return None
-        return row["attempt_count"], row["first_attempt_at"]
+        return row["attempt_count"], row["first_attempt_at"], row["lockout_cycles"]
 
-    def _set_throttle_record(self, key: str, count: int, first_ts: float) -> None:
+    def _set_throttle_record(self, key: str, count: int, first_ts: float, cycles: int = 0) -> None:
         db = self._throttle_db()
         if db is None:
-            self._throttle[key] = (count, first_ts)
+            self._throttle[key] = (count, first_ts, cycles)
             return
         db.execute(
-            "INSERT INTO auth_throttle (throttle_key, attempt_count, first_attempt_at) "
-            "VALUES (?, ?, ?) "
+            "INSERT INTO auth_throttle (throttle_key, attempt_count, first_attempt_at, lockout_cycles) "
+            "VALUES (?, ?, ?, ?) "
             "ON CONFLICT(throttle_key) DO UPDATE SET "
-            "attempt_count = excluded.attempt_count, first_attempt_at = excluded.first_attempt_at",
-            (key, count, first_ts),
+            "attempt_count = excluded.attempt_count, "
+            "first_attempt_at = excluded.first_attempt_at, "
+            "lockout_cycles = excluded.lockout_cycles",
+            (key, count, first_ts, cycles),
         )
         db.commit()
 
@@ -852,32 +864,39 @@ class AuthService:
         """Raise ValueError if the key is currently locked out.
 
         After _MAX_ATTEMPTS failures within the window, any attempt is blocked
-        for _LOCKOUT_SECONDS seconds from the FIRST failure.
+        for _lockout_duration(cycles) seconds. On expiry the attempt count is
+        cleared but the cycle counter escalates, so repeat offenders face a
+        longer lockout each time (N7/M5).
         """
         record = self._get_throttle_record(key)
         if record is None:
             return
-        count, first_ts = record
+        count, first_ts, cycles = record
         if count >= _MAX_ATTEMPTS:
             elapsed = self._throttle_now() - first_ts
-            if elapsed < _LOCKOUT_SECONDS:
-                remaining = int(_LOCKOUT_SECONDS - elapsed)
+            duration = _lockout_duration(cycles)
+            if elapsed < duration:
+                remaining = int(duration - elapsed)
                 raise ValueError(
                     f"تم تجاوز عدد المحاولات المسموحة. يرجى المحاولة مرة أخرى بعد {remaining} ثانية"
                 )
             else:
-                # Lockout expired — reset
-                self._delete_throttle_record(key)
+                # Lockout expired — clear attempt count, escalate cycle for next lockout
+                self._set_throttle_record(key, 0, self._throttle_now(), cycles + 1)
 
     def _record_failure(self, key: str, user_id: int | None, reason: str) -> None:
         """Increment failure count and optionally log to audit."""
         now = self._throttle_now()
         record = self._get_throttle_record(key)
         if record is not None:
-            count, first_ts = record
-            self._set_throttle_record(key, count + 1, first_ts)
+            count, first_ts, cycles = record
+            if count == 0:
+                # Fresh attempt window after a cycle escalation — reset first_ts
+                self._set_throttle_record(key, 1, now, cycles)
+            else:
+                self._set_throttle_record(key, count + 1, first_ts, cycles)
         else:
-            self._set_throttle_record(key, 1, now)
+            self._set_throttle_record(key, 1, now, 0)
 
         count_after = self._get_throttle_record(key)[0]
         logger.warning("Auth failure [%s] attempt %d: %s", key, count_after, reason)
@@ -905,6 +924,9 @@ class AuthService:
         record = self._get_throttle_record(key)
         if record is None:
             return 0, False
-        count, first_ts = record
-        is_locked = count >= _MAX_ATTEMPTS and (self._throttle_now() - first_ts) < _LOCKOUT_SECONDS
+        count, first_ts, cycles = record
+        is_locked = (
+            count >= _MAX_ATTEMPTS
+            and (self._throttle_now() - first_ts) < _lockout_duration(cycles)
+        )
         return count, is_locked

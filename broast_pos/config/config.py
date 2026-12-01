@@ -115,10 +115,28 @@ DISALLOWED_PEPPER_PLACEHOLDERS: set[str] = {
     "default",
 }
 
+# N8/M3: only these three values are valid for APP_ENV.
+# Any other string (e.g. "production", "staging", typos) raises ValueError
+# at module import, so a misconfigured server never silently runs as dev.
+_VALID_ENVIRONMENTS: frozenset[str] = frozenset({"dev", "prod", "test"})
+
 
 def get_environment() -> str:
-    """Return the active environment ('dev', 'prod', or 'test')."""
-    return os.getenv("APP_ENV", os.getenv("ENVIRONMENT", "dev")).lower()
+    """Return the active environment ('dev', 'prod', or 'test').
+
+    Raises:
+        ValueError: If APP_ENV (or ENVIRONMENT) is set to an unrecognised
+                    value.  Valid values: 'dev', 'prod', 'test'.
+                    Common mistake: use 'prod', not 'production'.
+    """
+    raw = os.getenv("APP_ENV", os.getenv("ENVIRONMENT", "dev")).lower()
+    if raw not in _VALID_ENVIRONMENTS:
+        raise ValueError(
+            f"Unknown APP_ENV {raw!r}. "
+            f"Valid values: {sorted(_VALID_ENVIRONMENTS)}. "
+            "Common mistake: use 'prod', not 'production'."
+        )
+    return raw
 
 
 def is_production() -> bool:
@@ -200,7 +218,7 @@ def get_initial_admin_pin() -> str | None:
 def get_backup_mirror_dir() -> str | None:
     """M10: an optional second backup location off the restaurant's own
     disk (a mounted USB drive, a synced Google Drive folder, ...), set via
-    ``BROAST_BACKUP_MIRROR_DIR``. ``None`` disables the mirror copy."""
+    ``BROAST_BACKUP_MIRROR_DIR``.  ``None`` disables the mirror copy."""
     value = os.getenv("BROAST_BACKUP_MIRROR_DIR")
     if value is not None:
         value = value.strip()

@@ -542,6 +542,7 @@ class TestFullUserSimulation:
             "amount": 50.0,
             "description": "منظفات ومعقمات للمطبخ",
             "category": "supplies",
+            "manager_pin": "1234",
         })
         assert res["success"] is True
 

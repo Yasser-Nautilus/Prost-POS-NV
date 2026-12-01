@@ -1,4 +1,4 @@
-# ruff: noqa: F811
+﻿# ruff: noqa: F811
 """Real bridge regressions for the combined QA fixes."""
 from __future__ import annotations
 
@@ -106,7 +106,7 @@ def test_partial_historical_evidence_stops_payment_instead_of_double_paying(qapp
     c.call("dispatch_trip", {"trip_id": trip}); c.call("return_trip", {"trip_id": trip})
     assert c.call("settle_driver", {"driver_id": driver, "trip_id": trip})["success"]
     # Mimic older expense-only recording, with no linked drawer payout.
-    c.call("add_expense", {"amount": 15, "description": "سائق 0", "category": "delivery_fees"})
+    c.call("add_expense", {"amount": 15, "description": "سائق 0", "category": "delivery_fees", "manager_pin": "1234"})
     count = db.fetch_one("SELECT count(*) n FROM cash_ledger")["n"]
     result = c.call("settle_driver", {"driver_id": driver})
     assert not result["success"] and "مراجعة" in result["error"]

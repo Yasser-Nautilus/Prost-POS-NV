@@ -144,6 +144,13 @@ def test_visible_open_shift_to_cash_payment(qapp, monkeypatch, existing_day, con
           Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,value);
           e.dispatchEvent(new Event('input',{bubbles:true}));}})()""")
         browser.click("تسجيل وحفظ المصروف")
+        if cashier:
+            # Phase 2 (N2/C1): cashier must supply a manager PIN to book expenses.
+            # The UI opens a PIN dialog — enter the admin PIN then confirm.
+            browser.wait("document.body.innerText.includes('PIN للمدير لتسجيل المصروف')")
+            for digit in "1234":
+                browser.click(digit)
+            browser.click("تأكيد الرمز")
         browser.wait("document.body.innerText.includes('UI expense')")
         outflow = db.fetch_one("SELECT * FROM cash_ledger WHERE entry_type='EXPENSE'")
         assert outflow["amount_pt"] == -1025 and outflow["session_id"] == session["id"]

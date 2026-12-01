@@ -107,7 +107,7 @@ export const PaymentDialog: React.FC<PaymentDialogProps> = ({
               <h3 className="font-bold text-xl text-brand-red">تسوية وإغلاق الفاتورة</h3>
               <button
                 onClick={onClose}
-                className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-brand-border/30 md:hidden"
+                className="text-gray-400 hover:text-white h-11 w-11 flex items-center justify-center rounded-lg hover:bg-brand-border/30 active:bg-brand-border/50 md:hidden"
               >
                 <X size={20} />
               </button>
@@ -194,7 +194,7 @@ export const PaymentDialog: React.FC<PaymentDialogProps> = ({
                           key={amt}
                           type="button"
                           onClick={() => handleQuickCash(roundedAmt)}
-                          className="flex-1 py-2 px-1 text-sm font-semibold rounded-lg bg-brand-card border border-brand-border/40 hover:border-brand-red text-white btn-hover-active"
+                          className="flex-1 min-h-[44px] py-2 px-1 text-sm font-semibold rounded-lg bg-brand-card border border-brand-border/40 hover:border-brand-red text-white btn-hover-active"
                         >
                           {roundedAmt} ج.م
                         </button>
@@ -228,7 +228,7 @@ export const PaymentDialog: React.FC<PaymentDialogProps> = ({
           <div className="hidden md:flex justify-end mb-4">
             <button
               onClick={onClose}
-              className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-brand-border/30"
+              className="text-gray-400 hover:text-white h-11 w-11 flex items-center justify-center rounded-lg hover:bg-brand-border/30 active:bg-brand-border/50"
             >
               <X size={20} />
             </button>

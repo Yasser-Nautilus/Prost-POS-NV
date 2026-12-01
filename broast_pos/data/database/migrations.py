@@ -34,6 +34,7 @@ Migration history:
     v17 → v18: audit_log is append-only at the DB level (L8).
     v18 → v19: Add app_settings table (admin-managed table count) and
               driver_settlements.settlement_kind (trip / day), batch 7.
+    v19 → v20: Add auth_throttle.lockout_cycles for progressive backoff (N7/M5).
 """
 
 from __future__ import annotations
@@ -50,7 +51,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Version tracking (bumped when a new migration is added)
 # ---------------------------------------------------------------------------
-LATEST_VERSION = 19
+LATEST_VERSION = 21
 
 # ---------------------------------------------------------------------------
 # Path to the schema file (sibling of this module)
@@ -462,6 +463,49 @@ def _migrate_v16_to_v17(db: DatabaseConnection) -> None:
     _apply_schema(db)
 
 
+def _migrate_v20_to_v21(db: DatabaseConnection) -> None:
+    """v20 → v21: Add is_refunded + refunded_at to orders; add REFUND to cash_ledger entry_type.
+
+    cash_ledger's CHECK constraint is baked in at CREATE TABLE time (SQLite can't
+    ALTER it), so the table is rebuilt from the updated schema.sql DDL exactly as
+    _migrate_v16_to_v17 did for TIP_CASH, then _apply_schema recreates indices/triggers.
+    """
+    order_cols = {row["name"] for row in db.fetch_all("PRAGMA table_info(orders)")}
+    with db.transaction():
+        if "is_refunded" not in order_cols:
+            db.execute(
+                "ALTER TABLE orders ADD COLUMN is_refunded INTEGER NOT NULL DEFAULT 0 "
+                "CHECK (is_refunded IN (0, 1))"
+            )
+        if "refunded_at" not in order_cols:
+            db.execute("ALTER TABLE orders ADD COLUMN refunded_at TEXT")
+
+        ledger_row = db.fetch_one(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='cash_ledger'"
+        )
+        if ledger_row and "'REFUND'" not in ledger_row["sql"]:
+            ledger_cols = [row["name"] for row in db.fetch_all("PRAGMA table_info(cash_ledger)")]
+            schema = _SCHEMA_PATH.read_text(encoding="utf-8")
+            start = schema.index("CREATE TABLE IF NOT EXISTS cash_ledger (")
+            ddl = schema[start:schema.index(");", start) + 2].replace("cash_ledger", "cash_ledger_v21", 1)
+            names = ",".join(ledger_cols)
+            db.execute(ddl)
+            db.execute(f"INSERT INTO cash_ledger_v21 ({names}) SELECT {names} FROM cash_ledger")
+            db.execute("DROP TABLE cash_ledger")
+            db.execute("ALTER TABLE cash_ledger_v21 RENAME TO cash_ledger")
+    _apply_schema(db)
+
+
+def _migrate_v19_to_v20(db: DatabaseConnection) -> None:
+    """v19 → v20: Add lockout_cycles to auth_throttle for progressive backoff (N7/M5)."""
+    cols = {row["name"] for row in db.fetch_all("PRAGMA table_info(auth_throttle)")}
+    if "lockout_cycles" not in cols:
+        with db.transaction():
+            db.execute(
+                "ALTER TABLE auth_throttle ADD COLUMN lockout_cycles INTEGER NOT NULL DEFAULT 0"
+            )
+
+
 def _migrate_v18_to_v19(db: DatabaseConnection) -> None:
     """Batch 7: driver_settlements.settlement_kind + app_settings table.
 
@@ -507,4 +551,6 @@ _MIGRATIONS: dict = {
     16: _migrate_v16_to_v17,
     17: _apply_schema,
     18: _migrate_v18_to_v19,
+    19: _migrate_v19_to_v20,
+    20: _migrate_v20_to_v21,
 }

@@ -386,6 +386,8 @@ class OrderRepository(BaseRepository[Order]):
             cancelled_by_name=row["cancelled_by_name"],
             cancel_reason=row["cancel_reason"],
             cancelled_at=row["cancelled_at"],
+            is_refunded=bool(row["is_refunded"]) if "is_refunded" in row.keys() else False,
+            refunded_at=row["refunded_at"] if "refunded_at" in row.keys() else None,
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -461,6 +463,7 @@ class OrderRepository(BaseRepository[Order]):
                    payment_method, amount_paid, change_given, is_paid, paid_at,
                    created_by_id, created_by_name, cashier_slot,
                    cancelled_by_id, cancelled_by_name, cancel_reason, cancelled_at,
+                   is_refunded, refunded_at,
                    created_at, updated_at
                ) VALUES (
                    ?, ?, ?, ?, ?,
@@ -471,6 +474,7 @@ class OrderRepository(BaseRepository[Order]):
                    ?, ?, ?, ?, ?,
                    ?, ?, ?,
                    ?, ?, ?, ?,
+                   ?, ?,
                    ?, ?
                )""",
             (
@@ -487,6 +491,7 @@ class OrderRepository(BaseRepository[Order]):
                 order.created_by_id, order.created_by_name, order.cashier_slot,
                 order.cancelled_by_id, order.cancelled_by_name,
                 order.cancel_reason, order.cancelled_at,
+                1 if order.is_refunded else 0, order.refunded_at,
                 # Stamp local time here, never rely on the column DEFAULT: a
                 # database created before 2026-11-06 still defaults to UTC.
                 _now_local(), _now_local(),
@@ -532,6 +537,7 @@ class OrderRepository(BaseRepository[Order]):
                    is_paid = ?, paid_at = ?,
                    cancelled_by_id = ?, cancelled_by_name = ?,
                    cancel_reason = ?, cancelled_at = ?,
+                   is_refunded = ?, refunded_at = ?,
                    updated_at = datetime('now', 'localtime')
                WHERE id = ?""",
             (
@@ -546,6 +552,7 @@ class OrderRepository(BaseRepository[Order]):
                 1 if order.is_paid else 0, order.paid_at,
                 order.cancelled_by_id, order.cancelled_by_name,
                 order.cancel_reason, order.cancelled_at,
+                1 if order.is_refunded else 0, order.refunded_at,
                 order.id,
             ),
         )

@@ -198,8 +198,16 @@ def test_settle_trip_records_a_trip_history_row():
 
 def test_record_trip_settlement_writes_trip_kind_row():
     from broast_pos.core.models.delivery import DeliveryTrip
-    from broast_pos.core.models.order import Order, OrderItem, OrderStatus, OrderType, PaymentMethod
-    from broast_pos.core.services.driver_settlement_service import DriverSettlementService
+    from broast_pos.core.models.order import (
+        Order,
+        OrderItem,
+        OrderStatus,
+        OrderType,
+        PaymentMethod,
+    )
+    from broast_pos.core.services.driver_settlement_service import (
+        DriverSettlementService,
+    )
 
     trip = DeliveryTrip(id=15, driver_id=10, driver_name="فارس", order_ids=[1],
                         dispatched_at="x", returned_at="y", is_settled=True, cash_collected=460.0)

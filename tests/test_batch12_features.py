@@ -109,6 +109,7 @@ def test_resync_is_admin_only(call):
 
 # ---- item 12: a button press edits the message in place ---------------------
 from test_batch9_features import OWNER, FakeApi, _bot, _order, _settings, botdb  # noqa: E402,F401
+
 from broast_pos.operations import telegram_bot as tb  # noqa: E402
 
 

@@ -69,8 +69,8 @@ class TestH18RotatingGuessesStillLockOut:
         svc = _auth_svc()
         svc.verify_pin("1111")
         svc.verify_pin("2222")
-        count, _ = svc.get_throttle_state("manager-override")
-        assert count == 2, "Different guesses must accumulate on one shared key"
+        count, _ = svc.get_throttle_state("manager-override:anonymous")
+        assert count == 2, "Different guesses must accumulate on one shared key per cashier"
 
     def test_no_guess_derived_fingerprint_in_log(self, caplog):
         """H18: never log a guess-derived identifier for a small PIN space."""

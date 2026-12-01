@@ -1,12 +1,15 @@
 """Reset a POS database to a fresh-install state, keeping the setup data.
 
 Usage (stop the POS app first):
-    python -m broast_pos.operations.reset_data [--db PATH] [--yes]
+    python -m broast_pos.operations.reset_data --db-path PATH [--yes] [--apply]
 
 Kept: the admin user, categories, products, delivery zones, schema version.
 Wiped: orders, shifts and sessions, cash ledger, expenses, reports data,
 audit log (history), customers, delivery trips, driver data and every user
 except the admin (drivers included).
+
+Without --apply the script performs a dry run: it prints what WOULD be
+deleted without changing anything.
 
 A validated backup is written next to the database before anything is
 deleted. If the backup fails, nothing is changed.
@@ -30,9 +33,35 @@ def _data_tables(conn: sqlite3.Connection) -> list[str]:
     return [r[0] for r in rows if r[0] not in KEEP_TABLES]
 
 
+def _check_wal(db_path: Path) -> None:
+    """Refuse if a non-empty WAL file exists — indicates the DB may be in use."""
+    wal = Path(str(db_path) + "-wal")
+    if wal.exists() and wal.stat().st_size > 0:
+        raise RuntimeError(
+            f"WAL file present and non-empty: {wal}\n"
+            "Stop the POS application before resetting the database."
+        )
+
+
+def _check_lock(db_path: Path) -> None:
+    """Refuse if the database is currently locked by another process."""
+    conn = sqlite3.connect(str(db_path), timeout=1)
+    try:
+        conn.execute("BEGIN EXCLUSIVE")
+        conn.execute("ROLLBACK")
+    except sqlite3.OperationalError as exc:
+        raise RuntimeError(
+            f"Database is locked (another process is using it): {db_path}"
+        ) from exc
+    finally:
+        conn.close()
+
+
 def reset(db_path: str | Path, backup_path: str | Path | None = None) -> dict[str, int]:
     """Back up then wipe. Returns {table: rows deleted}."""
     db_path = Path(db_path).expanduser().resolve(strict=True)
+    _check_wal(db_path)
+    _check_lock(db_path)
     if backup_path is None:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         backup_path = db_path.with_name(f"{db_path.stem}-before-reset-{stamp}.db")
@@ -80,17 +109,55 @@ def reset(db_path: str | Path, backup_path: str | Path | None = None) -> dict[st
     return deleted
 
 
+def dry_run(db_path: str | Path) -> dict[str, int]:
+    """Return what reset() WOULD delete without changing anything."""
+    db_path = Path(db_path).expanduser().resolve(strict=True)
+    _check_wal(db_path)
+    _check_lock(db_path)
+    conn = sqlite3.connect(str(db_path), timeout=5)
+    try:
+        tables = _data_tables(conn)
+        would_delete: dict[str, int] = {}
+        for table in tables:
+            would_delete[table] = conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+        would_delete["users"] = conn.execute(
+            "SELECT COUNT(*) FROM users WHERE role != 'admin'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    return would_delete
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--db", help="database file (default: the app database)")
-    parser.add_argument("--yes", action="store_true", help="skip the confirmation question")
+    parser.add_argument(
+        "--db-path", required=True,
+        help="path to the database file (required — no default to avoid accidental production resets)",
+    )
+    parser.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
+    parser.add_argument(
+        "--apply", action="store_true",
+        help="actually perform the reset (without this flag the script is a dry run)",
+    )
     args = parser.parse_args()
 
-    from broast_pos.config import config
-
-    db_path = Path(args.db or config.DATABASE_PATH).expanduser()
+    db_path = Path(args.db_path).expanduser()
     if not db_path.is_file():
         parser.exit(1, f"Database not found: {db_path}\n")
+
+    if not args.apply:
+        print(f"DRY RUN — database: {db_path}")
+        print("Pass --apply to actually reset. Rows that WOULD be deleted:")
+        try:
+            result = dry_run(db_path)
+        except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
+            parser.exit(1, f"Dry-run check failed: {exc}\n")
+        for table, count in sorted(result.items()):
+            if count:
+                print(f"  {table}: {count}")
+        print("Nothing was changed.")
+        return 0
+
     print(f"Database: {db_path}")
     print("This deletes ALL orders, shifts, expenses, reports, history, customers,")
     print("drivers and users except the admin. Menu, categories and zones are kept.")
@@ -100,7 +167,7 @@ def main() -> int:
         return 1
     try:
         result = reset(db_path)
-    except (OSError, sqlite3.Error, ValueError) as exc:
+    except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
         parser.exit(1, f"Reset failed, database unchanged: {exc}\n")
     print("Done. Rows deleted:")
     for table, count in sorted(result.items()):

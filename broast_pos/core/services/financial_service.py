@@ -286,6 +286,7 @@ class FinancialService:
         description: str,
         category: str,
         user_id: int,
+        manager_pin: str | None = None,
         record_ledger: bool = True,
     ) -> CashTransaction:
         """Record a cash-out expense. Immutable — cannot be edited or deleted.
@@ -296,6 +297,11 @@ class FinancialService:
         Raises:
             ValueError: if amount is invalid or category is unknown.
         """
+        # N2/C1: every user-initiated expense requires manager/admin authorisation.
+        # record_ledger=False is an internal trusted call (e.g. driver fee payout) —
+        # the settlement flow carries its own auth; no interactive PIN available.
+        if record_ledger:
+            self._verify_manager_pin(manager_pin)
         # H09: reject expenses against a closed business day
         shift = self._financial.get_by_id(shift_id)
         if shift is None or not shift.is_active:

@@ -85,7 +85,7 @@ def test_fee_rule_threshold():
 
 def test_takeaway_paid_online_adds_fee_to_total(call):
     oid = _takeaway(call, 420)
-    r = call("complete_payment", {"order_id": oid, "payment_method": "online", "amount_paid": 425, "finalize": False}, ok=True)
+    call("complete_payment", {"order_id": oid, "payment_method": "online", "amount_paid": 425, "finalize": False}, ok=True)
     row = call.db.fetch_one("SELECT total, payment_method, is_paid FROM orders WHERE id=?", (oid,))
     assert row["total"] == 425.0 and row["payment_method"] == "online" and row["is_paid"] == 1
 
@@ -221,6 +221,7 @@ def _cfg(tmp_path):
 
 def test_sheet_payload_and_cells(call, tmp_path):
     from datetime import datetime as _dt
+
     from broast_pos.operations import sheet_sync
 
     day = _close_day_setup(call)

@@ -50,7 +50,7 @@ def run_backup(
         result = backup(source, target)
         _prune(folder, keep)
         logger.info("%s backup written: %s", reason, result)
-        _mirror(result, mirror_dir)
+        _mirror(result, mirror_dir, keep)
         return result
     except Exception:
         logger.exception("%s backup failed (caller is not affected)", reason)
@@ -73,22 +73,54 @@ def run_hourly_backup(
     return run_backup(db_path, reason="hourly", keep=keep, now=now, mirror_dir=mirror_dir)
 
 
-def _mirror(backup_file: Path, mirror_dir: str | Path | None) -> None:
-    """Best-effort copy of a backup to a second, off-disk location."""
+def _extract_type(path: Path) -> str:
+    """Extract the backup type from a filename.
+
+    Filename format: ``prost-{type}-{YYYYMMDD-HHMMSS}[-{counter}].db``
+    Unrecognised names fall into a ``legacy`` pool so they are still pruned.
+    """
+    parts = path.stem.split("-", 2)  # ['prost', '<type>', '<rest>']
+    if len(parts) >= 2 and parts[0] == "prost":
+        return parts[1]
+    return "legacy"
+
+
+def _prune(folder: Path, keep: int) -> None:
+    """Prune old backups, keeping the ``keep`` most recent files *per backup type*.
+
+    Types are derived from the filename (hourly, dayclose, manual, …).
+    Unrecognised legacy names form their own pool, pruned by the same limit.
+    This prevents hourly backups from evicting day-close backups and vice-versa.
+    """
+    all_files = sorted(folder.glob("prost-*.db"), key=lambda p: p.stat().st_mtime)
+    by_type: dict[str, list[Path]] = {}
+    for f in all_files:
+        t = _extract_type(f)
+        by_type.setdefault(t, []).append(f)
+    for files in by_type.values():
+        for old in files[: max(0, len(files) - keep)]:
+            old.unlink(missing_ok=True)
+
+
+def _mirror(backup_file: Path, mirror_dir: str | Path | None, keep: int) -> None:
+    """Best-effort copy of a backup to a second, off-disk location.
+
+    Logs a warning (N3/M4) when no mirror is configured so admins notice the gap.
+    Prunes the mirror directory with the same per-type retention as the primary.
+    """
     if not mirror_dir:
+        logger.warning(
+            "No backup mirror directory configured (BROAST_BACKUP_MIRROR_DIR unset). "
+            "A single disk failure could destroy all local backups."
+        )
         return
     try:
         destination_folder = Path(mirror_dir)
         destination_folder.mkdir(parents=True, exist_ok=True)
         shutil.copy2(backup_file, destination_folder / backup_file.name)
+        _prune(destination_folder, keep)
     except OSError:
         logger.exception("Backup mirror copy to %s failed (local backup is still safe)", mirror_dir)
-
-
-def _prune(folder: Path, keep: int) -> None:
-    files = sorted(folder.glob("prost-*.db"), key=lambda p: p.stat().st_mtime)
-    for old in files[: max(0, len(files) - keep)]:
-        old.unlink(missing_ok=True)
 
 
 def list_backups(db_path: str | Path) -> list[Path]:
