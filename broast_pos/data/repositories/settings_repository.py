@@ -1,7 +1,8 @@
 """App settings repository — admin-managed key/value settings (batch 7, item 4).
 
-Currently holds the dine-in table count. Backend validation and the UI table
-picker both read it from here so they can never disagree.
+Holds the dine-in table count and (batch 17, item 4) whether the shop has
+printers at all. Backend validation and the UI read both from here so they can
+never disagree.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from broast_pos.config.config import TABLE_COUNT
 from broast_pos.data.database.connection import DatabaseConnection
 
 TABLE_COUNT_KEY = "table_count"
+PRINTERS_ENABLED_KEY = "printers_enabled"
 MIN_TABLE_COUNT = 1
 MAX_TABLE_COUNT = 99
 
@@ -55,3 +57,26 @@ class SettingsRepository:
             raise ValueError(f"عدد الطاولات يجب أن يكون بين {MIN_TABLE_COUNT} و {MAX_TABLE_COUNT}")
         self.set(TABLE_COUNT_KEY, str(n))
         return n
+
+    # ------------------------------------------------------------------
+    # Batch 17 item 4: does this shop have printers?
+    # ------------------------------------------------------------------
+    def get_printers_enabled(self) -> bool:
+        """True unless an admin turned printing off (default: printers exist)."""
+        try:
+            raw = self.get(PRINTERS_ENABLED_KEY)
+        except Exception:
+            return True
+        if raw is None:
+            return True
+        return str(raw).strip().lower() not in ("0", "false", "no", "off", "")
+
+    def set_printers_enabled(self, enabled: object) -> bool:
+        if isinstance(enabled, bool):
+            value = enabled
+        elif isinstance(enabled, (int, str)):
+            value = str(enabled).strip().lower() not in ("0", "false", "no", "off", "")
+        else:
+            raise ValueError("قيمة إعداد الطابعات غير صالحة")
+        self.set(PRINTERS_ENABLED_KEY, "1" if value else "0")
+        return value
