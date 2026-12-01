@@ -63,7 +63,7 @@ def test_resync_writes_the_sheet_with_a_fake_client(call, tmp_path, monkeypatch)
 
     day = _add_day(call.db)
     (tmp_path / sheet_sync.KEY_FILE).write_text("{}")
-    (tmp_path / sheet_sync.CONFIG_FILE).write_text(json.dumps({"default": "NEWID"}))
+    (tmp_path / sheet_sync.CONFIG_FILE).write_text(json.dumps({"months": {"2026-11": "NEWID"}}))
     writes = []
 
     class Fake:
@@ -273,3 +273,98 @@ def test_relaunch_uses_same_python_and_folder(tmp_path):
     args, kw = calls[0]
     assert sys.executable in args[0] and "broast_pos.main" in args[0]
     assert kw["cwd"] == str(tmp_path)
+
+
+# ---- monthly sheet routing: the sheet is picked by the business date's month ----
+class _Rec:
+    def __init__(self, titles):
+        self.titles, self.log = titles, []
+
+    def sheet_titles(self, sid):
+        self.log.append(("titles", sid))
+        return self.titles
+
+    def write(self, sid, data):
+        self.log.append(("write", sid))
+
+
+def _routing_cfg(tmp_path, months):
+    from broast_pos.operations import sheet_sync
+
+    (tmp_path / sheet_sync.KEY_FILE).write_text("{}")
+    (tmp_path / sheet_sync.CONFIG_FILE).write_text(json.dumps({"months": months}))
+    return tmp_path
+
+
+MONTHS = {"2026-11": "NOV26", "2026-12": "DEC26", "2027-01": "JAN27"}
+
+
+@pytest.mark.parametrize("opened,closed,sid,tab", [
+    ("2026-11-30 09:00:00", "2026-11-30 23:00:00", "NOV26", "day 30"),
+    ("2026-12-01 09:00:00", "2026-12-01 23:00:00", "DEC26", "day 1"),
+    # business date Dec 31, closed after midnight in January: still December
+    ("2026-12-31 18:00:00", "2027-01-01 02:30:00", "DEC26", "day 31"),
+    ("2027-01-01 09:00:00", "2027-01-01 23:00:00", "JAN27", "day 1"),
+])
+def test_sheet_is_picked_by_business_date_month(call, tmp_path, opened, closed, sid, tab):
+    from broast_pos.operations import sheet_sync
+
+    day = _add_day(call.db, opened=opened, closed=closed)
+    fake = _Rec([tab])
+    r = sheet_sync.sync_day(call.db, day, directory=_routing_cfg(tmp_path, MONTHS),
+                            client_factory=lambda k: fake)
+    assert r["status"] == "ok"
+    assert fake.log == [("titles", sid), ("write", sid)]
+
+
+def test_business_date_wins_over_open_time(call, tmp_path):
+    from broast_pos.operations import sheet_sync
+
+    day = _add_day(call.db, opened="2026-12-01 00:30:00", closed="2026-12-01 23:00:00")
+    call.db.execute("UPDATE shifts SET business_date = '2026-11-30' WHERE id = ?", (day,))
+    fake = _Rec(["day 30"])
+    r = sheet_sync.sync_day(call.db, day, directory=_routing_cfg(tmp_path, MONTHS),
+                            client_factory=lambda k: fake)
+    assert r["status"] == "ok" and fake.log[0] == ("titles", "NOV26")
+
+
+def test_missing_month_fails_loudly_and_writes_nothing(call, tmp_path, caplog):
+    from broast_pos.operations import sheet_sync
+
+    day = _add_day(call.db, opened="2027-02-03 09:00:00", closed="2027-02-03 23:00:00")
+    cfg = _routing_cfg(tmp_path, MONTHS)
+    (cfg / sheet_sync.CONFIG_FILE).write_text(json.dumps({"default": "OLD", "months": MONTHS}))
+    fake = _Rec(["day 3"])
+    with caplog.at_level("ERROR"):
+        r = sheet_sync.sync_day(call.db, day, directory=cfg, client_factory=lambda k: fake)
+    assert r["status"] == "error" and "2027-02" in r["message"]
+    assert fake.log == []  # no fallback sheet, nothing touched
+    assert "2027-02" in caplog.text
+    # retryable: once the month is added the same day syncs
+    (cfg / sheet_sync.CONFIG_FILE).write_text(json.dumps({"months": {**MONTHS, "2027-02": "FEB27"}}))
+    r = sheet_sync.sync_day(call.db, day, directory=cfg, client_factory=lambda k: fake)
+    assert r["status"] == "ok" and fake.log[-1] == ("write", "FEB27")
+
+
+def test_env_sheet_id_no_longer_overrides_routing(call, tmp_path, monkeypatch):
+    from broast_pos.operations import sheet_sync
+
+    monkeypatch.setenv("PROST_SHEET_ID", "FIXED")
+    day = _add_day(call.db)
+    fake = _Rec(["day 30"])
+    sheet_sync.sync_day(call.db, day, directory=_routing_cfg(tmp_path, MONTHS),
+                        client_factory=lambda k: fake)
+    assert fake.log[0] == ("titles", "NOV26")
+
+
+def test_resync_of_an_old_day_uses_that_days_month(call, tmp_path, monkeypatch):
+    from broast_pos.operations import sheet_sync
+
+    old = _add_day(call.db, opened="2026-11-05 09:00:00", closed="2026-11-05 23:00:00")
+    _add_day(call.db, opened="2026-12-01 09:00:00", closed="2026-12-01 23:00:00")
+    fake = _Rec(["day 5"])
+    monkeypatch.setattr(sheet_sync, "SheetsClient", lambda k: fake)
+    monkeypatch.setenv("PROST_SHEETS_DIR", str(_routing_cfg(tmp_path, MONTHS)))
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+    r = call("resync_sheet", {"day_id": old})
+    assert r["data"]["status"] == "ok" and fake.log == [("titles", "NOV26"), ("write", "NOV26")]
