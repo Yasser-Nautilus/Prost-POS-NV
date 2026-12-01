@@ -195,13 +195,13 @@ class OwnerReports:
         head = "💰 المبيعات لحد دلوقتي" if active else "💰 مبيعات آخر يوم (مقفول)"
         paid = self._one(
             "SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS t FROM orders "
-            "WHERE shift_id = ? AND status != 'cancelled' AND is_paid = 1", (day["id"],))
+            "WHERE shift_id = ? AND status != 'cancelled' AND is_paid = 1 AND is_refunded = 0", (day["id"],))
         unpaid = self._one(
             "SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS t FROM orders "
             "WHERE shift_id = ? AND status != 'cancelled' AND is_paid = 0", (day["id"],))
         by_method = self._all(
             "SELECT payment_method AS m, COUNT(*) AS n, COALESCE(SUM(total),0) AS t FROM orders "
-            "WHERE shift_id = ? AND status != 'cancelled' AND is_paid = 1 "
+            "WHERE shift_id = ? AND status != 'cancelled' AND is_paid = 1 AND is_refunded = 0 "
             "GROUP BY payment_method ORDER BY t DESC", (day["id"],))
         drawer_pt = self._one(
             "SELECT COALESCE(SUM(amount_pt),0) AS pt FROM cash_ledger WHERE day_id = ?",
@@ -219,6 +219,11 @@ class OwnerReports:
             lines.append(f"  - أونلاين (جزء من دفع مقسم): {_egp(online)}")
         if unpaid["n"]:
             lines.append(f"لسه ماتدفعش: {_egp(unpaid['t'])} ({unpaid['n']} أوردر)")
+        refunded = self._one(
+            "SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS t FROM orders "
+            "WHERE shift_id = ? AND is_refunded = 1", (day["id"],))
+        if refunded["n"]:
+            lines.append(f"مرتجعات (مش محسوبة في المبيعات): {_egp(refunded['t'])} ({refunded['n']} أوردر)")
         return "\n".join(lines)
 
     def expenses(self) -> str:
@@ -250,21 +255,21 @@ class OwnerReports:
         online part of mixed payments (batch 14)."""
         whole = self._one(
             "SELECT COALESCE(SUM(total),0) AS t FROM orders WHERE shift_id = ? "
-            "AND status != 'cancelled' AND is_paid = 1 AND payment_method = 'online'", (day_id,))
+            "AND status != 'cancelled' AND is_paid = 1 AND is_refunded = 0 AND payment_method = 'online'", (day_id,))
         split = self._one(
             "SELECT COALESCE(SUM(p.amount),0) AS t FROM order_payments p "
             "JOIN orders o ON o.id = p.order_id WHERE o.shift_id = ? "
-            "AND o.status != 'cancelled' AND o.is_paid = 1 AND p.method = 'online'", (day_id,))
+            "AND o.status != 'cancelled' AND o.is_paid = 1 AND o.is_refunded = 0 AND p.method = 'online'", (day_id,))
         return float(whole["t"]) + float(split["t"])
 
     def _totals(self, day_id: int) -> dict:
         paid = self._one(
             "SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS t FROM orders "
-            "WHERE shift_id = ? AND status != 'cancelled' AND is_paid = 1", (day_id,))
+            "WHERE shift_id = ? AND status != 'cancelled' AND is_paid = 1 AND is_refunded = 0", (day_id,))
         online = {"t": self._online(day_id)}
         cash = self._one(
             "SELECT COALESCE(SUM(total),0) AS t FROM orders WHERE shift_id = ? "
-            "AND status != 'cancelled' AND is_paid = 1 AND payment_method = 'cash'", (day_id,))
+            "AND status != 'cancelled' AND is_paid = 1 AND is_refunded = 0 AND payment_method = 'cash'", (day_id,))
         exp = self._one(
             "SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS t FROM cash_transactions "
             "WHERE shift_id = ? AND category != 'delivery_fees'", (day_id,))
@@ -360,7 +365,7 @@ class OwnerReports:
         rows = self._all(
             "SELECT i.product_name AS name, SUM(i.quantity) AS q, SUM(i.total_price) AS t "
             "FROM order_items i JOIN orders o ON o.id = i.order_id "
-            "WHERE o.shift_id = ? AND o.status != 'cancelled' "
+            "WHERE o.shift_id = ? AND o.status != 'cancelled' AND o.is_refunded = 0 "
             "GROUP BY i.product_name ORDER BY q DESC, t DESC LIMIT 10", (day["id"],))
         head = "🏆 الأكتر مبيعا النهاردة" if active else "🏆 الأكتر مبيعا آخر يوم (مقفول)"
         if not rows:
