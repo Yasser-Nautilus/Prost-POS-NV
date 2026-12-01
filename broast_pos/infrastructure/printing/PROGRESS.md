@@ -169,3 +169,11 @@ Loads printer configuration from `printers.json`.
 - `receipt_templates.py`: shared `_print_receipt()`; the order number is the first big line of every receipt and driver slip; times are 12-hour AM/PM; kitchen rows are item and quantity (large, bold) one row per item; `CUT_LINE` is plain dashes. The sales report prints Arabic order type names, payments by method and the expenses block.
 - `printer_manager.py`: `_cashier_printer()`. A slot whose printer is not in `printers.json` (slot 2 on a one-printer shop) now prints on `cashier_1` and logs a warning. With no cashier printer at all it still fails and logs an error.
 - Tests: `tests/test_batch16_ticket_redesign.py`.
+
+---
+
+## Update 2026-12-01 (batch 17: kitchen ticket header)
+
+- `receipt_templates.py`: the kitchen ticket now leads with the order type on one line, English then Arabic (`DINE IN - صالة`, `DELIVERY - دليفري`, `TAKEAWAY - تيك اواي`, `PICKUP - استلام محل`) at scale 1.75, the dine-in table number under it at 1.9, then the big `Order NO`. Cashier and Print On follow, then the rule and the item/quantity rows. Same header on all four order types; only dine-in prints a table line.
+- The type line shrinks by itself if a label is too wide for 80 mm, so the longest one (takeaway) still fits with margin.
+- Tests: the Batch 17 block in `tests/test_batch16_ticket_redesign.py`.
