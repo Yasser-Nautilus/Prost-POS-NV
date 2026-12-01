@@ -107,6 +107,23 @@ def test_buttons_answer_for_owner(botdb):
     assert all(p["reply_markup"] == tb.MENU for m, p in api.sent if m == "sendMessage")
 
 
+def test_sales_shows_expected_drawer_cash(botdb):
+    """Batch 17 item 2: the sales message carries the expected drawer cash."""
+    path, conn = botdb
+    _settings(conn)
+    _order(conn, 100, "cash")
+    conn.execute(
+        "INSERT INTO cash_ledger(day_id,session_id,entry_type,amount_pt,actor_id,created_at) "
+        "VALUES(1,1,'SALE_CASH',10000,1,'2026-11-30 10:00:00')")
+    conn.commit()
+    api = FakeApi([_press(OWNER, tb.BTN_SALES)])
+    bot = _bot(path, api)
+    assert bot.poll_once() is True
+    text = [p["text"] for m, p in api.sent if m == "sendMessage"][0]
+    assert "المتوقع في الدرج" in text
+    assert "100 ج.م" in text
+
+
 def test_shift_closed_is_reported(botdb):
     path, conn = botdb
     conn.execute("UPDATE shifts SET is_active=0, closed_at='2026-11-30 23:00:00'")
