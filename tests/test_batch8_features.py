@@ -215,7 +215,8 @@ def _close_day_setup(call):
 
 def _cfg(tmp_path):
     (tmp_path / "google-service-account.json").write_text("{}")
-    (tmp_path / "sheets.json").write_text(json.dumps({"default": "SHEET1"}))
+    from datetime import datetime as _dt
+    (tmp_path / "sheets.json").write_text(json.dumps({"months": {_dt.now().strftime("%Y-%m"): "SHEET1"}}))
     return tmp_path
 
 

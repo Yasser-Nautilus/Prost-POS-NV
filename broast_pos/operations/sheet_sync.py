@@ -17,10 +17,15 @@ close action shows to the manager and logs.
 Setup (cashier machine, outside git): a folder ``secrets/`` next to the app,
 or the folder in env ``PROST_SHEETS_DIR``, holding
   google-service-account.json   the service-account key (never commit it)
-  sheets.json                   {"default": "<spreadsheet id>",
-                                 "months": {"2026-11": "<spreadsheet id>"}}
-The key path may also be given with ``GOOGLE_APPLICATION_CREDENTIALS`` and
-the spreadsheet with ``PROST_SHEET_ID``.
+  sheets.json                   {"months": {"2026-11": "<spreadsheet id>",
+                                            "2026-12": "<spreadsheet id>",
+                                            "2027-01": "<spreadsheet id>"}}
+The key path may also be given with ``GOOGLE_APPLICATION_CREDENTIALS``.
+
+Routing: the target spreadsheet is picked by the YEAR-MONTH of the shift's
+BUSINESS DATE (not the close time) from ``months``. There is no fallback
+sheet: a month missing from ``months`` is an error (nothing is written, the
+day can be re-synced from Settings once the id is added).
 """
 from __future__ import annotations
 
@@ -158,6 +163,16 @@ def build_ranges(payload: dict[str, Any]) -> tuple[list[dict], list[str]]:
     return data, warnings
 
 
+def resolve_sheet_id(cfg: dict, month_key: str) -> str | None:
+    """Spreadsheet id for ``month_key`` (``YYYY-MM``), or None when not configured.
+
+    Deliberately no default/fallback: writing a month into the wrong sheet is
+    worse than not writing.
+    """
+    value = (cfg.get("months") or {}).get(month_key)
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
 def _load_config(directory: Path) -> tuple[Path | None, dict]:
     key = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
     key_path = Path(key) if key else directory / KEY_FILE
@@ -182,11 +197,13 @@ def sync_day(
         if key_path is None:
             return {"status": "skipped", "message": "مزامنة الشيت غير مفعلة (ملف المفتاح غير موجود)"}
         payload = build_payload(db, day_id)
-        sheet_id = (os.environ.get("PROST_SHEET_ID")
-                    or (cfg.get("months") or {}).get(payload["month_key"])
-                    or cfg.get("default"))
+        sheet_id = resolve_sheet_id(cfg, payload["month_key"])
         if not sheet_id:
-            return {"status": "error", "message": f"مفيش شيت متسجل لشهر {payload['month_key']} في sheets.json"}
+            logger.error("sheet sync: no sheet configured for month %s (day %s); nothing written",
+                         payload["month_key"], day_id)
+            return {"status": "error",
+                    "message": f"مفيش شيت متسجل لشهر {payload['month_key']} في sheets.json؛ "
+                               "ضيفه وأعد المزامنة من الإعدادات"}
         client = (client_factory or SheetsClient)(key_path)
         titles = client.sheet_titles(sheet_id)
         if payload["tab"] not in titles:
