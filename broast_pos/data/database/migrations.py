@@ -454,7 +454,7 @@ def _migrate_v16_to_v17(db: DatabaseConnection) -> None:
         if ledger_cols:
             schema = _SCHEMA_PATH.read_text(encoding="utf-8")
             start = schema.index("CREATE TABLE IF NOT EXISTS cash_ledger (")
-            ddl = schema[start:schema.index(");", start) + 2].replace("cash_ledger", "cash_ledger_v17", 1)
+            ddl = schema[start:schema.index(");", start) + 2].replace("cash_ledger", "cash_ledger_v17")
             names = ",".join(ledger_cols)
             db.execute(ddl)
             db.execute(f"INSERT INTO cash_ledger_v17 ({names}) SELECT {names} FROM cash_ledger")
@@ -487,7 +487,7 @@ def _migrate_v20_to_v21(db: DatabaseConnection) -> None:
             ledger_cols = [row["name"] for row in db.fetch_all("PRAGMA table_info(cash_ledger)")]
             schema = _SCHEMA_PATH.read_text(encoding="utf-8")
             start = schema.index("CREATE TABLE IF NOT EXISTS cash_ledger (")
-            ddl = schema[start:schema.index(");", start) + 2].replace("cash_ledger", "cash_ledger_v21", 1)
+            ddl = schema[start:schema.index(");", start) + 2].replace("cash_ledger", "cash_ledger_v21")
             names = ",".join(ledger_cols)
             db.execute(ddl)
             db.execute(f"INSERT INTO cash_ledger_v21 ({names}) SELECT {names} FROM cash_ledger")
