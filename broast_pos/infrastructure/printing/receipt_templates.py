@@ -64,6 +64,10 @@ _ITEM_COLS = (0.20, 0.20, 0.10, 0.50)
 # Kitchen table, left to right: Item | Qty (quantity on the right, large)
 _KITCHEN_COLS = (0.82, 0.18)
 _KITCHEN_SCALE = 1.25
+# Kitchen header: the order type is the biggest label on the ticket, the
+# dine-in table sits just under it, then the order number.
+_KITCHEN_TYPE_SCALE = 1.75
+_KITCHEN_TABLE_SCALE = 1.9
 
 
 # ---------------------------------------------------------------------------
@@ -384,12 +388,14 @@ def print_kitchen_ticket(printer: EscPosPrinter, order: dict[str, Any]) -> bool:
     order_type_key = order.get("order_type", "dine_in")
     labels = ORDER_TYPE_LABELS.get(order_type_key, {"ar": "", "en": ""})
 
-    ok = _lr(printer, labels["en"], f"Station: {order.get('cashier_slot', '')}")
-    if labels["ar"]:
-        ok &= _arabic_line(printer, labels["ar"], bold=True)
+    ok = _lr(printer, "", f"Station: {order.get('cashier_slot', '')}")
+    type_line = f"{labels['en'].upper()} - {labels['ar']}" if labels["ar"] else labels["en"].upper()
+    ok &= _center(printer, type_line, bold=True, scale=_KITCHEN_TYPE_SCALE)
+    if order_type_key == "dine_in":
+        ok &= _center(printer, f"Table: {order.get('table_no', '')}", bold=True,
+                      scale=_KITCHEN_TABLE_SCALE)
     ok &= _center(printer, f"Order NO: {order.get('invoice_no', '')}", bold=True, scale=2.0)
-    right = f"Table: {order.get('table_no', '')}" if order_type_key == "dine_in" else ""
-    ok &= _lr(printer, f"Cashier: {order.get('cashier_name', '')}", right)
+    ok &= _lr(printer, f"Cashier: {order.get('cashier_name', '')}", "")
     ok &= _lr(printer, f"Print On: {_fmt_dt(datetime.now())}")
     ok &= _rule(printer)
 
@@ -562,24 +568,45 @@ def print_driver_settlement(
     printer: EscPosPrinter,
     settlement: dict[str, Any],
 ) -> bool:
-    """Print a per-trip driver settlement receipt."""
+    """Print a driver settlement receipt — one trip, or a batch of trips.
+
+    Batch 17 item 5: when ``settlement["trips"]`` is present the receipt covers
+    every ticked trip on ONE sheet, with a grand total at the bottom.
+    """
     ok = _center(printer, "تسوية مندوب - Driver Settlement", bold=True)
     ok &= _arabic_line(printer, f"المندوب: {settlement.get('driver_name', '')}")
-    ok &= _lr(printer, f"{settlement.get('date', '')}", f"الرحلة: #{settlement.get('trip_number', '')}")
-    ok &= _rule(printer)
 
     # Order rows: Collected | Payment | Order Total | Invoice
     cols = (0.25, 0.22, 0.28, 0.25)
-    ok &= _row(printer, [("Collected", cols[0], "right"), ("Payment", cols[1], "right"),
-                         ("Total", cols[2], "right"), ("Invoice", cols[3], "right")])
-    for order in settlement.get("orders", []):
-        inv = order.get("invoice_no", "")
-        total = _fmt_money(order.get("total", 0))
-        payment = PAYMENT_LABELS.get(order.get("payment_method", ""), "")
-        collected = _fmt_money(order.get("collected", 0))
-        ok &= _row(printer, [(collected, cols[0], "right"), (payment, cols[1], "right"),
-                             (total, cols[2], "right"), (f"#{inv}", cols[3], "right")])
-    ok &= _rule(printer)
+
+    def _order_block(orders) -> bool:
+        good = _row(printer, [("Collected", cols[0], "right"), ("Payment", cols[1], "right"),
+                              ("Total", cols[2], "right"), ("Invoice", cols[3], "right")])
+        for order in orders:
+            inv = order.get("invoice_no", "")
+            total = _fmt_money(order.get("total", 0))
+            payment = PAYMENT_LABELS.get(order.get("payment_method", ""), "")
+            collected = _fmt_money(order.get("collected", 0))
+            good &= _row(printer, [(collected, cols[0], "right"), (payment, cols[1], "right"),
+                                   (total, cols[2], "right"), (f"#{inv}", cols[3], "right")])
+        return good
+
+    batch = settlement.get("trips")
+    if batch:
+        ok &= _lr(printer, f"{settlement.get('date', '')}",
+                  f"عدد الرحلات: {settlement.get('trip_count', len(batch))}")
+        for block in batch:
+            ok &= _rule(printer)
+            ok &= _lr(printer, f"{_fmt_money(block.get('cash', 0))}",
+                      f"الرحلة: #{block.get('trip_number', '')}")
+            ok &= _order_block(block.get("orders", []))
+        ok &= _rule(printer)
+    else:
+        ok &= _lr(printer, f"{settlement.get('date', '')}",
+                  f"الرحلة: #{settlement.get('trip_number', '')}")
+        ok &= _rule(printer)
+        ok &= _order_block(settlement.get("orders", []))
+        ok &= _rule(printer)
 
     ok &= _lr(printer, _fmt_money(settlement.get("cash_collected", 0)), "اجمالي الكاش")
     ok &= _lr(printer, _fmt_money(settlement.get("delivery_fees", 0)), "عمولة التوصيل")
