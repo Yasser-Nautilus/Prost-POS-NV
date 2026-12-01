@@ -126,14 +126,19 @@ export function SettingsView() {
   };
 
   const [tableCount, setTableCount] = useState<number>(12);
+  // Batch 17 item 4: does this shop have printers at all?
+  const [printersEnabled, setPrintersEnabled] = useState<boolean>(true);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     bridge
-      .call<{ table_count: number }>("get_app_settings")
-      .then((r) => { if (r?.table_count > 0) setTableCount(r.table_count); })
+      .call<{ table_count: number; printers_enabled: boolean }>("get_app_settings")
+      .then((r) => {
+        if (r?.table_count > 0) setTableCount(r.table_count);
+        if (typeof r?.printers_enabled === "boolean") setPrintersEnabled(r.printers_enabled);
+      })
       .catch((e: any) => setMsg({ ok: false, text: e?.message || "تعذر تحميل الإعدادات" }))
       .finally(() => setLoading(false));
   }, []);
@@ -142,8 +147,12 @@ export function SettingsView() {
     setSaving(true);
     setMsg(null);
     try {
-      const r = await bridge.call<{ table_count: number }>("set_app_settings", { table_count: tableCount });
+      const r = await bridge.call<{ table_count: number; printers_enabled: boolean }>(
+        "set_app_settings",
+        { table_count: tableCount, printers_enabled: printersEnabled },
+      );
       if (r?.table_count) setTableCount(r.table_count);
+      if (typeof r?.printers_enabled === "boolean") setPrintersEnabled(r.printers_enabled);
       setMsg({ ok: true, text: "تم حفظ الإعدادات" });
     } catch (e: any) {
       setMsg({ ok: false, text: e?.message || "تعذر حفظ الإعدادات" });
@@ -181,6 +190,20 @@ export function SettingsView() {
             />
             <span className="block text-sm text-gray-400 mt-2">
               يظهر في شاشة اختيار الطاولة ويُطبَّق على كل الطلبات (من 1 إلى 99).
+            </span>
+          </label>
+          <label className="flex items-start gap-3 rounded-xl border border-brand-border/60 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={printersEnabled}
+              onChange={(e) => setPrintersEnabled(e.target.checked)}
+              className="h-5 w-5 mt-0.5 accent-brand-red shrink-0"
+            />
+            <span>
+              <span className="block font-bold">الطابعات موجودة على الجهاز</span>
+              <span className="block text-sm text-gray-400 mt-1">
+                لو الفروع أو الجهاز من غير طابعات، شيل العلامة: البرنامج يشتغل عادي — أوردرات، قفل يوم، وتسوية سواقين — من غير أي رسالة خطأ طباعة.
+              </span>
             </span>
           </label>
           <button
