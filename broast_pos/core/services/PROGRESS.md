@@ -482,3 +482,13 @@ AuditService
 ## Update 2026-11-30 (Batch 16)
 
 - `ReportService.generate_payment_breakdown_for_shift()`: a mixed-payment order is split by method (cash part and online part) like the day report and the Google Sheet, instead of counting the whole order under one method. Single-method orders are unchanged.
+
+## Update 2026-12-01 (batch 17, item 5: settle ticked trips as one settlement)
+
+- `driver_settlement_service.settle_driver()` takes `trip_ids`: it settles exactly the ticked trips as **one** `driver_settlements` record with one total (`settlement_kind="selected"`). Trips that are missing, not yet returned or already settled are rejected by trip number before anything is written.
+- A batch of ticked trips is not the end of the day: it creates no `driver_business_day_closures` row and books no delivery-fee expense, so the end-of-day settlement still pays the driver's fees exactly once. Cash handover, trip marking, ledger remittance and order completion reuse the existing path inside the same transaction.
+- `delivery_controller.settle_driver()` passes `trip_ids` through and only checks the driver out on a full-day settlement. New `print_trips_sheet()` builds one handover receipt for the ticked trips.
+- `receipt_templates.print_driver_settlement()` prints a `trips` batch on one receipt with a grand total; the single-trip receipt is unchanged.
+- `web_bridge`: `settle_driver` accepts `trip_ids`, new `print_trips_sheet` action.
+- `frontend/src/views/DriverSettlementView.tsx`: a checkbox per unsettled trip, "تحديد الكل" for the selected driver, and a bar that settles the ticked trips as one settlement and prints one receipt. The old per-trip "تسوية هذه الرحلة" button stays.
+- Tests: `tests/test_b07_unified_settlement.py` Part C covers the subset, the untouched trip, no day closure, and the two rejections.
