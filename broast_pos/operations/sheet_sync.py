@@ -86,27 +86,42 @@ def build_payload(db, day_id: int) -> dict[str, Any]:
     started = (shift["business_date"] or shift["opened_at"] or "")[:10]
     start_dt = datetime.strptime(started, "%Y-%m-%d")
 
+    # One business date can hold more than one shift row (the day is closed and
+    # reopened, or a second counter opens its own shift). The sheet tab belongs
+    # to the business DATE, so every figure below is summed over all shifts of
+    # that date - not just the shift that triggered the close.
+    same_date = db.fetch_all(
+        "SELECT id FROM shifts "
+        "WHERE COALESCE(NULLIF(business_date, ''), substr(opened_at, 1, 10)) = ? "
+        "ORDER BY id", (started,))
+    ids = [r["id"] for r in same_date] or [day_id]
+    marks = ",".join("?" * len(ids))
+    args = tuple(ids)
+
     drivers = db.fetch_all(
-        "SELECT u.display_name AS name, c.paid_amount AS amount "
+        "SELECT u.display_name AS name, SUM(c.paid_amount) AS amount "
         "FROM driver_business_day_closures c JOIN users u ON u.id = c.driver_id "
-        "WHERE c.day_id = ? ORDER BY c.rowid", (day_id,))
+        f"WHERE c.day_id IN ({marks}) GROUP BY c.driver_id ORDER BY MIN(c.rowid)", args)
     # Delivery-fee payouts are the driver settlements above, not cashier expenses.
     expenses = db.fetch_all(
-        "SELECT amount FROM cash_transactions WHERE shift_id = ? "
-        "AND category != 'delivery_fees' ORDER BY id", (day_id,))
+        "SELECT amount FROM cash_transactions "
+        f"WHERE shift_id IN ({marks}) AND category != 'delivery_fees' ORDER BY id", args)
     sales = db.fetch_one(
         "SELECT COALESCE(SUM(total), 0) AS t FROM orders "
-        "WHERE shift_id = ? AND status != 'cancelled' AND is_paid = 1", (day_id,))
+        f"WHERE shift_id IN ({marks}) AND status != 'cancelled' AND is_paid = 1", args)
     online = db.fetch_one(
-        "SELECT COALESCE(SUM(total), 0) AS t FROM orders WHERE shift_id = ? "
-        "AND status != 'cancelled' AND is_paid = 1 AND payment_method = 'online'", (day_id,))
+        "SELECT COALESCE(SUM(total), 0) AS t FROM orders "
+        f"WHERE shift_id IN ({marks}) "
+        "AND status != 'cancelled' AND is_paid = 1 AND payment_method = 'online'", args)
     # Mixed payments: only the online part counts toward the online total.
     online_split = db.fetch_one(
         "SELECT COALESCE(SUM(p.amount), 0) AS t FROM order_payments p "
-        "JOIN orders o ON o.id = p.order_id WHERE o.shift_id = ? "
-        "AND o.status != 'cancelled' AND o.is_paid = 1 AND p.method = 'online'", (day_id,))
+        "JOIN orders o ON o.id = p.order_id "
+        f"WHERE o.shift_id IN ({marks}) "
+        "AND o.status != 'cancelled' AND o.is_paid = 1 AND p.method = 'online'", args)
     return {
         "tab": f"day {start_dt.day}",
+        "shifts": ids,
         "month_key": start_dt.strftime("%Y-%m"),
         "drivers": [(r["name"], round(float(r["amount"]), 2)) for r in drivers],
         "expenses": [round(float(r["amount"]), 2) for r in expenses],

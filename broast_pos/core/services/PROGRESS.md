@@ -500,6 +500,12 @@ AuditService
 - `web_bridge`: `settle_driver` accepts `trip_ids`, new `print_trips_sheet` action.
 - `frontend/src/views/DriverSettlementView.tsx`: a checkbox per unsettled trip, "تحديد الكل" for the selected driver, and a bar that settles the ticked trips as one settlement and prints one receipt. The old per-trip "تسوية هذه الرحلة" button stays.
 - Tests: `tests/test_b07_unified_settlement.py` Part C covers the subset, the untouched trip, no day closure, and the two rejections.
+## Update 2026-12-01 (batch 17, item 6: sheet sync per business date)
+
+- `operations/sheet_sync.py`: `build_payload` now resolves the business date first and sums **every shift row that shares it**. Before, it used only the shift that was being closed, so a day with two shifts (closed and reopened, or a second counter) wrote only half the day's figures into the tab.
+- Driver settlements are grouped per driver across those shifts; expenses, paid sales, online sales and split online parts are summed over all of them.
+- The tab name and month still come from the business date, so both shifts write to the same `day N` tab.
+- `tests/test_batch8_features.py`: new test opens a second shift on the same business date and asserts the totals cover both.
 
 ## Update 2026-12-01 (batch 17, item 2: bot sales message)
 
