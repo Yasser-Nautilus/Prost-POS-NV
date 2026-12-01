@@ -483,10 +483,9 @@ AuditService
 
 - `ReportService.generate_payment_breakdown_for_shift()`: a mixed-payment order is split by method (cash part and online part) like the day report and the Google Sheet, instead of counting the whole order under one method. Single-method orders are unchanged.
 
----
+## Update 2026-12-01 (batch 17, item 4: printers present / absent)
 
-## Update 2026-12-01 (batch 17, item 7: no order-type restriction per cashier)
-
-- `order_service.py`: `_enforce_station_routing()` became `_require_own_drawer()`. The counter/delivery station no longer restricts which order type a cashier may create — any cashier on any station can make dine-in, takeaway, pickup or delivery orders. The cashier name is already stored on every order, so the owner can see who made it.
-- Kept: a cashier still needs **their own** open drawer before creating an order (an order with no drawer behind it could be sent to the kitchen but never paid). Another cashier's drawer still does not count.
-- Tests: `TestStationRouting` in `tests/test_v2_phase2_sessions.py` now asserts counter→delivery, delivery→takeaway and delivery/counter→dine-in and pickup all succeed, and that the drawer rule still rejects.
+- Settings has one switch: **الطابعات موجودة على الجهاز**. Unchecked means the shop has no printers, and the whole app keeps working — orders, day close and driver settlement never wait on paper or show a print error.
+- `printer_manager` owns a process-wide flag (`printers_enabled` / `set_printers_enabled`). Every print job returns success without touching hardware while it is off, and startup skips printer detection entirely.
+- `SettingsRepository` stores it as `printers_enabled` in `app_settings` (default: printers exist), `main._configure_printing` applies it before connecting anything, and the bridge's `get_app_settings` / `set_app_settings` read and write it (admin only, audited).
+- Tests: `tests/test_regression_h14_printer_lifecycle.py` covers the default, the round-trip, the invalid value, silent-success print jobs with no hardware, and startup skipping detection.
