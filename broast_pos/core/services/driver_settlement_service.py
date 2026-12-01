@@ -210,11 +210,14 @@ class DriverSettlementService:
         notes: str | None = None,
         trip_id: int | None = None,
         expected_day_id: int | None = None,
+        trip_ids: list[int] | None = None,
     ) -> DriverSettlement:
         """Settle one specific trip (if trip_id given) or all unsettled trips for a driver.
 
         If trip_id is provided, only that single trip is settled and the others remain pending.
-        If trip_id is None, all returned unsettled trips for the date are settled together.
+        If trip_ids is provided, exactly those trips are settled together as ONE
+        settlement record with one total (batch 17 item 5, the checkbox flow).
+        If both are None, all returned unsettled trips for the date are settled together.
 
         Steps (all in one transaction):
           1. Validate driver exists.
@@ -269,6 +272,20 @@ class DriverSettlementService:
                 raise ValueError(
                     f"الرحلة #{trip_id} تمت تسويتها بالفعل"
                 )
+        elif trip_ids:
+            # Batch 17 item 5: settle exactly the ticked trips, as one settlement.
+            wanted = [int(t) for t in trip_ids]
+            by_id = {t.id: t for t in all_day_trips}
+            missing = [i for i in wanted if i not in by_id]
+            if missing:
+                raise ValueError(
+                    "الرحلات دي مش جاهزة للتسوية (مش موجودة أو السائق لسه ما رجعش): "
+                    + "، ".join(f"#{i}" for i in missing))
+            already = [i for i in wanted if by_id[i].is_settled]
+            if already:
+                raise ValueError(
+                    "الرحلات دي متسوية بالفعل: " + "، ".join(f"#{i}" for i in already))
+            day_trips = [by_id[i] for i in wanted]
         else:
             # Full-day settlement: all returned trips for the day (summarizes the full day)
             day_trips = all_day_trips
@@ -288,7 +305,8 @@ class DriverSettlementService:
             )
 
         # Guard (full-day only): don't create a second day record for already-closed day.
-        if trip_id is None:
+        partial = trip_id is not None or bool(trip_ids)
+        if not partial:
             state = self._day_payment_state(driver_id, target_date, day_trips, day_id)
             if state["completed"]:
                 raise ValueError(f"تمت تسوية السائق {driver_name} ليوم {target_date} بالفعل")
@@ -317,7 +335,8 @@ class DriverSettlementService:
             settled_by_id=settled_by_id,
             settled_by_name=settled_by_name,
             notes=notes,
-            settlement_kind="trip" if trip_id is not None else "day",
+            settlement_kind=("trip" if trip_id is not None
+                             else ("selected" if trip_ids else "day")),
         )
 
         # ── Steps 5-9: Atomic transaction (B-06/B-07: use db.transaction()) ──
@@ -393,7 +412,7 @@ class DriverSettlementService:
                 # 7b. Day settlement: the driver's total delivery fees become an
                 #     expense in his name (category "رسوم توصيل") and a drawer
                 #     payout. Per-trip settlements do not book the fee.
-                if trip_id is None:
+                if not partial:
                     expense_id = self._record_delivery_fee_expense(
                         driver_name=driver_name,
                         day_trips=day_trips,
