@@ -512,7 +512,8 @@ export const POSView: React.FC<POSViewProps> = ({ currentUser, handoverOrder, on
       }>("confirm_order");
 
       if (confirmRes.print_failed) {
-        alert("تعذّرت طباعة تذكرة المطبخ — يرجى إبلاغ المدير");
+        // Non-blocking: the order is saved and can be resent with the kitchen button.
+        alert("تعذّرت طباعة تذكرة المطبخ — الطلب محفوظ. أعد إرسالها من شاشة الطلبات (زر مطبخ) بعد فحص الطابعة");
       }
 
       if (confirmRes.needs_immediate_payment) {
