@@ -461,3 +461,89 @@ class TestSettlementSymmetry:
 
         # cash_collected must be 0 — ONLINE was pre-paid
         delivery_repo.mark_settled.assert_called_once_with(1, 0.0, pytest.approx(15.0))
+
+
+# ===========================================================================
+# Part C: settle_driver(trip_ids=...) — settle the ticked trips as one record
+#          (batch 17 item 5)
+# ===========================================================================
+
+class TestSettleSelectedTrips:
+
+    def _build(self, trips, orders):
+        from broast_pos.core.services.driver_settlement_service import (
+            DriverSettlementService,
+        )
+
+        order_repo = MagicMock()
+        order_repo.get_by_id.side_effect = lambda oid: orders.get(oid)
+
+        user_repo = MagicMock()
+        user_repo.get_by_id.return_value = MagicMock(
+            id=10, display_name="محمود", username="mahmoud", is_active=True
+        )
+
+        delivery_repo = MagicMock()
+        delivery_repo.get_driver_trips_for_date.return_value = list(trips)
+        delivery_repo._db = MagicMock()
+        delivery_repo._db.fetch_one.return_value = None
+        delivery_repo._db.fetch_all.return_value = []
+        delivery_repo._db.transaction.return_value.__enter__ = MagicMock(return_value=None)
+        delivery_repo._db.transaction.return_value.__exit__ = MagicMock(return_value=False)
+        delivery_repo._db.execute.return_value = None
+
+        settlement_repo = MagicMock()
+        settlement_repo.create_settlement.side_effect = lambda s: s
+        settlement_repo.get_by_driver_date.return_value = None
+
+        svc = DriverSettlementService(
+            settlement_repo=settlement_repo, delivery_repo=delivery_repo,
+            order_repo=order_repo, user_repo=user_repo,
+        )
+        return svc, delivery_repo
+
+    def test_settles_only_the_ticked_trips_as_one_record(self):
+        trips = [_trip(1, order_ids=[101]), _trip(2, order_ids=[102]), _trip(3, order_ids=[103])]
+        orders = {101: _order(101), 102: _order(102), 103: _order(103)}
+        svc, repo = self._build(trips, orders)
+
+        result = svc.settle_driver(driver_id=10, settled_by_id=1, settled_by_name="مدير",
+                                   trip_ids=[1, 2])
+
+        assert result.trip_count == 2
+        assert result.settlement_kind == "selected"
+        def _params(call):
+            return call.args[1] if len(call.args) > 1 else call.kwargs.get("params")
+
+        marked = [_params(c)[-1] for c in repo._db.execute.call_args_list
+                  if "UPDATE delivery_trips" in str(c.args[0])]
+        assert marked == [1, 2]          # trip 3 stays unsettled
+
+    def test_selected_settlement_does_not_close_the_day(self):
+        trips = [_trip(1, order_ids=[101]), _trip(2, order_ids=[102])]
+        orders = {101: _order(101), 102: _order(102)}
+        svc, repo = self._build(trips, orders)
+
+        svc.settle_driver(driver_id=10, settled_by_id=1, settled_by_name="مدير", trip_ids=[1])
+
+        sql = " ".join(str(c[0][0]) for c in repo._db.execute.call_args_list)
+        assert "driver_business_day_closures" not in sql
+        assert "driver_day_closures" not in sql
+
+    def test_rejects_a_trip_that_has_not_returned(self):
+        trips = [_trip(1, order_ids=[101]), _trip(2, order_ids=[102], is_returned=False)]
+        orders = {101: _order(101), 102: _order(102)}
+        svc, _ = self._build(trips, orders)
+
+        with pytest.raises(ValueError, match="#2"):
+            svc.settle_driver(driver_id=10, settled_by_id=1, settled_by_name="مدير",
+                              trip_ids=[1, 2])
+
+    def test_rejects_an_already_settled_trip(self):
+        trips = [_trip(1, order_ids=[101]), _trip(2, order_ids=[102], is_settled=True)]
+        orders = {101: _order(101), 102: _order(102)}
+        svc, _ = self._build(trips, orders)
+
+        with pytest.raises(ValueError, match="بالفعل"):
+            svc.settle_driver(driver_id=10, settled_by_id=1, settled_by_name="مدير",
+                              trip_ids=[1, 2])

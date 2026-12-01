@@ -472,8 +472,13 @@ class DeliveryController:
         notes: str | None = None,
         trip_id: int | None = None,
         expected_day_id: int | None = None,
+        trip_ids: list[int] | None = None,
     ) -> tuple[bool, Any]:
-        """Atomically settle all eligible trips for a driver on a date.
+        """Atomically settle the eligible trips for a driver on a date.
+
+        ``trip_ids`` settles exactly the ticked trips as one settlement record
+        (batch 17 item 5); ``trip_id`` settles a single trip; neither settles
+        the whole day.
 
         Returns:
             (True, DriverSettlement) on success.
@@ -490,11 +495,13 @@ class DeliveryController:
                 notes=notes,
                 trip_id=trip_id,
                 expected_day_id=expected_day_id,
+                trip_ids=trip_ids,
             )
             # Batch 7 (item 11): the end-of-day settlement closes the driver's
             # day. He is checked out automatically (leaves the assign-driver
-            # list) so no new order can be sent to him by mistake.
-            if trip_id is None:
+            # list) so no new order can be sent to him by mistake. A batch of
+            # ticked trips (item 5) is not the end of the day, so no check-out.
+            if trip_id is None and not trip_ids:
                 try:
                     self._delivery_svc.check_out_driver(driver_id)
                 except Exception as exc:  # settlement is already saved; never undo it
@@ -551,6 +558,63 @@ class DeliveryController:
         }
         printed = bool(self._print.on_driver_settled(sheet, self._cashier_slot))
         return True, {"printed": printed, "order_count": len(orders), "sheet": sheet}
+
+    def print_trips_sheet(
+        self,
+        driver_id: int,
+        trip_ids: list[int],
+        settlement_date: str | None = None,
+        expected_day_id: int | None = None,
+    ) -> tuple[bool, Any]:
+        """Print ONE handover receipt covering the ticked trips (batch 17 item 5).
+
+        Same numbers the batch settlement uses, read server-side from the
+        preview — never from the client.
+        """
+        if self._settlement_svc is None:
+            return False, "خدمة التسوية غير مهيأة"
+        if not trip_ids:
+            return False, "مفيش رحلات محددة للطباعة"
+        try:
+            preview = dict(self._settlement_svc.get_driver_settlement_preview(
+                driver_id=driver_id, settlement_date=settlement_date,
+                expected_day_id=expected_day_id,
+            ))
+        except Exception as exc:
+            return False, str(exc)
+
+        wanted = {int(t) for t in trip_ids}
+        trips = [t for t in (preview.get("trips") or []) if t.get("trip_id") in wanted]
+        if not trips:
+            return False, "مفيش رحلات محددة للطباعة"
+        blocks = []
+        for trip in trips:
+            orders = []
+            for o in trip.get("orders", []):
+                method = o.get("payment_method") or "cash"
+                orders.append({
+                    "invoice_no": o.get("invoice_no"),
+                    "customer_name": o.get("customer_name", ""),
+                    "total": o.get("total", 0),
+                    "payment_method": method,
+                    "collected": o.get("cash_due", 0) if method == "cash" else 0,
+                })
+            blocks.append({
+                "trip_number": trip.get("trip_id"),
+                "orders": orders,
+                "cash": trip.get("cash", 0),
+                "fees": trip.get("fees", 0),
+            })
+        sheet = {
+            "driver_name": preview.get("driver_name", ""),
+            "date": preview.get("settlement_date", ""),
+            "trips": blocks,
+            "trip_count": len(blocks),
+            "cash_collected": round(sum(b["cash"] for b in blocks), 2),
+            "delivery_fees": round(sum(b["fees"] for b in blocks), 2),
+        }
+        printed = bool(self._print.on_driver_settled(sheet, self._cashier_slot))
+        return True, {"printed": printed, "trip_count": len(blocks), "sheet": sheet}
 
     def print_driver_day_sheet(
         self,

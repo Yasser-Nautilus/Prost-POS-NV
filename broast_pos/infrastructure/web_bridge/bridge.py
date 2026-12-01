@@ -1276,6 +1276,7 @@ class POSBridge(QObject):
             elif action in ("get_available_drivers", "get_active_trips", "check_in_driver",
                             "check_out_driver", "create_trip", "dispatch_trip",
                             "return_trip", "settle_trip", "get_trip_details",
+                            "print_trips_sheet",
                             "get_driver_attendance_today", "get_daily_driver_summary",
                             "get_unassigned_deliveries", "get_driver_settlement_preview",
                             "settle_driver", "get_driver_settlements",
@@ -1692,6 +1693,7 @@ class POSBridge(QObject):
                 notes=payload.get("notes"),
                 trip_id=payload.get("trip_id"),
                 expected_day_id=payload.get("expected_day_id"),
+                trip_ids=payload.get("trip_ids"),
             )
             if ok:
                 return json.dumps({"success": True, "data": {
@@ -1715,6 +1717,16 @@ class POSBridge(QObject):
             )
             if ok:
                 return json.dumps({"success": True, "data": {"printed": result["printed"]}})
+            return json.dumps({"success": False, "error": result})
+        elif action == "print_trips_sheet":
+            ok, result = ctrl.print_trips_sheet(
+                driver_id=payload.get("driver_id"),
+                trip_ids=payload.get("trip_ids") or [],
+                settlement_date=payload.get("date"),
+                expected_day_id=payload.get("expected_day_id"),
+            )
+            if ok:
+                return json.dumps({"success": True, "data": result})
             return json.dumps({"success": False, "error": result})
         elif action == "print_trip_sheet":
             ok, result = ctrl.print_trip_sheet(
