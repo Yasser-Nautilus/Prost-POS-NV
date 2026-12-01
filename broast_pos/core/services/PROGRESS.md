@@ -500,3 +500,8 @@ AuditService
 - `web_bridge`: `settle_driver` accepts `trip_ids`, new `print_trips_sheet` action.
 - `frontend/src/views/DriverSettlementView.tsx`: a checkbox per unsettled trip, "تحديد الكل" for the selected driver, and a bar that settles the ticked trips as one settlement and prints one receipt. The old per-trip "تسوية هذه الرحلة" button stays.
 - Tests: `tests/test_b07_unified_settlement.py` Part C covers the subset, the untouched trip, no day closure, and the two rejections.
+
+## Update 2026-12-01 (batch 17, item 2: bot sales message)
+
+- `operations/telegram_bot.py`: the sales message now prints `المتوقع في الدرج` right under the paid total. It is `SUM(cash_ledger.amount_pt)` for the business day, divided by 100 — the same figure the session screen shows as the expected drawer cash, not a second calculation.
+- `tests/test_batch9_features.py`: new test seeds a `SALE_CASH` ledger row and asserts the line appears with the right amount.
