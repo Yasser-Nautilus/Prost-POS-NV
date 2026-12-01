@@ -98,7 +98,7 @@ class OrderService:
         self._audit = audit_repo or AuditRepository()
         self._auth = auth_service
         self._financial = financial_service
-        self._session_svc = session_service   # FR-SES-3: station routing
+        self._session_svc = session_service   # own-drawer requirement
         self._status_history = status_history_repo or OrderStatusHistoryRepository()
         # B-03: _audit_svc is ALWAYS an AuditService — never None, never bypassed.
         self._audit_svc: AuditService = audit_service or AuditService(self._audit)
@@ -155,14 +155,11 @@ class OrderService:
             raise ValueError("Financial service not configured")
         shift = self._financial.ensure_shift_active()
 
-        # FR-SES-3: station routing (service layer, not UI)
-        # Only enforced when CashierSessionService is wired in.
+        # The cashier's own open drawer is required; the order type is not
+        # restricted by station. Only enforced when CashierSessionService is
+        # wired in.
         if self._session_svc is not None:
-            self._enforce_station_routing(
-                order=order,
-                day_id=shift.id,
-                cashier_id=cashier_id,
-            )
+            self._require_own_drawer(day_id=shift.id, cashier_id=cashier_id)
 
         # Validate business rules
         self._validate_order(order)
@@ -1261,58 +1258,31 @@ class OrderService:
         return manager
 
     # ------------------------------------------------------------------
-    # FR-SES-3: Station routing (service-layer enforcement, ADR-4)
+    # Cashier drawer requirement (ADR-4)
     # ------------------------------------------------------------------
 
-    def _enforce_station_routing(
+    def _require_own_drawer(
         self,
-        order: Order,
         day_id: int,
         cashier_id: int,
     ) -> None:
         """
-        Require the creating user's own open cashier drawer, then enforce
-        station routing rules (FR-SES-3):
-          COUNTER  → dine_in, takeaway, pickup only
-          DELIVERY → delivery only
-          ALL      → any order type
+        Require the creating user's own open cashier drawer.
 
-        An order with no open drawer behind it can still be created and sent
-        to the kitchen, but payment is later refused with no cash session to
-        post to — so it is rejected here instead. This is only reached when
-        ``CashierSessionService`` is wired in (every production composition);
-        a caller running the service without one (legacy/unit-test wiring)
-        never calls this method at all.
+        Any cashier can create any order type from any station (dine-in,
+        takeaway, pickup, delivery) — the station no longer restricts the
+        order type. The cashier name on the order already shows who made it.
+
+        The drawer itself is still required: an order with no open drawer
+        behind it can be sent to the kitchen but can never be paid, because
+        there is no cash session to post the sale to. This is only reached
+        when ``CashierSessionService`` is wired in (every production
+        composition); a caller running the service without one
+        (legacy/unit-test wiring) never calls this method at all.
         """
-        from broast_pos.core.models.cashier_session import Station
-
         all_sessions = self._session_svc.get_active_sessions(day_id)
-        cashier_session = next(
-            (s for s in all_sessions if s.user_id == cashier_id), None
-        )
-
-        if cashier_session is None:
+        if not any(s.user_id == cashier_id for s in all_sessions):
             raise ValueError("يجب فتح درج الكاشير الخاص بك قبل إنشاء طلب")
-
-        station = cashier_session.station
-        order_type = order.order_type
-
-        if station == Station.ALL:
-            return  # ALL station: any order type allowed
-
-        if station == Station.COUNTER:
-            if order_type == OrderType.DELIVERY:
-                raise ValueError(
-                    "محطة الكاونتر لا يمكنها إنشاء طلبات ديليفري. "
-                    "استخدم محطة الديليفري أو تواصل مع المدير."
-                )
-
-        if station == Station.DELIVERY:
-            if order_type in (OrderType.DINE_IN, OrderType.TAKEAWAY, OrderType.PICKUP):
-                raise ValueError(
-                    f"محطة الديليفري لا يمكنها إنشاء طلبات {order_type.value}. "
-                    "استخدم محطة الكاونتر أو 'كل الطلبات'."
-                )
 
     # ------------------------------------------------------------------
     # Phase 3: Cash ledger helpers
