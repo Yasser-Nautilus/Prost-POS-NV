@@ -497,3 +497,8 @@ AuditService
 - Driver settlements are grouped per driver across those shifts; expenses, paid sales, online sales and split online parts are summed over all of them.
 - The tab name and month still come from the business date, so both shifts write to the same `day N` tab.
 - `tests/test_batch8_features.py`: new test opens a second shift on the same business date and asserts the totals cover both.
+
+## Update 2026-12-01 (batch 17, item 2: bot sales message)
+
+- `operations/telegram_bot.py`: the sales message now prints `المتوقع في الدرج` right under the paid total. It is `SUM(cash_ledger.amount_pt)` for the business day, divided by 100 — the same figure the session screen shows as the expected drawer cash, not a second calculation.
+- `tests/test_batch9_features.py`: new test seeds a `SALE_CASH` ledger row and asserts the line appears with the right amount.
