@@ -185,6 +185,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser: _currentU
               رسوم التوصيل{" "}
               <b className="text-white font-mono">{(dailySales?.total_delivery_fees || 0).toFixed(2)} ج.م</b>
             </span>
+            {dailySales?.refunds?.count > 0 && (
+              <span title="الطلبات المستردة غير محسوبة في المبيعات">
+                مرتجعات{" "}
+                <b className="text-brand-red font-mono">{Number(dailySales.refunds.total).toFixed(2)} ج.م</b>
+                {" "}({dailySales.refunds.count})
+              </span>
+            )}
           </div>
         </div>
 
