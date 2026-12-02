@@ -20,6 +20,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+# Every value cash_transactions.category accepts. The last four are quick items
+# that the day-close sheet writes into their own fixed cells (see sheet_sync).
+EXPENSE_CATEGORIES = (
+    "delivery_fees", "supplies", "other",
+    "electricity", "restaurant_breakfast", "warehouse_breakfast", "transport",
+)
+
 
 @dataclass
 class Shift:
@@ -71,14 +78,14 @@ class CashTransaction:
     A cash expense record. Immutable — cannot be edited after creation.
 
     Only “expense” type — cash going out of the drawer.
-    Categories: delivery_fees, supplies, other.
+    Categories: see EXPENSE_CATEGORIES.
     """
     id: int | None = None
     shift_id: int | None = None
     type: str = "expense"       # always "expense"
     amount: float = 0.0
     description: str = ""
-    category: str = "other"     # "delivery_fees" | "supplies" | "other"
+    category: str = "other"     # one of EXPENSE_CATEGORIES
     timestamp: str | None = None
     user_id: int | None = None
 
