@@ -107,7 +107,11 @@ export function SettingsView() {
   };
 
   // Batch 12: re-send a closed day to the Google Sheet.
-  interface ClosedDay { id: number; date: string; closed_at: string; tab: string }
+  interface ClosedDay {
+    id: number; date: string; closed_at: string; opened_at?: string | null; tab: string;
+    shift_ids?: number[]; owners?: string[];
+  }
+  const hhmm = (t?: string | null) => (t && t.length >= 16 ? t.slice(11, 16) : "");
   const [days, setDays] = useState<ClosedDay[]>([]);
   const [daysErr, setDaysErr] = useState("");
   const [syncRes, setSyncRes] = useState<Record<number, { status: string; message: string } | "busy">>({});
@@ -115,6 +119,25 @@ export function SettingsView() {
     bridge.call<ClosedDay[]>("get_closed_days").then((r) => setDays(r || []))
       .catch((e: any) => setDaysErr(e?.message || "تعذر تحميل الأيام المقفولة"));
   }, []);
+  // Upload sheets.json (month -> spreadsheet id). New months are merged in; no file copying by hand.
+  interface SheetsStatus { configured: string[]; missing: string[]; through: string; added?: string[]; changed?: string[] }
+  const [sheetsCfg, setSheetsCfg] = useState<SheetsStatus | null>(null);
+  const [sheetsMsg, setSheetsMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    bridge.call<SheetsStatus>("get_sheets_config").then((r) => setSheetsCfg(r)).catch(() => undefined);
+  }, []);
+  const uploadSheets = async (file: File | undefined) => {
+    if (!file) return;
+    setSheetsMsg(null);
+    try {
+      const content = await file.text();
+      const r = await bridge.call<SheetsStatus>("save_sheets_config", { content });
+      setSheetsCfg(r);
+      setSheetsMsg({ ok: true, text: `تم الحفظ: ${r.added?.length || 0} شهر جديد، ${r.changed?.length || 0} متغير` });
+    } catch (e: any) {
+      setSheetsMsg({ ok: false, text: e?.message || "تعذر حفظ الملف" });
+    }
+  };
   const resync = async (id: number) => {
     setSyncRes((m) => ({ ...m, [id]: "busy" }));
     try {
@@ -222,6 +245,25 @@ export function SettingsView() {
         <p className="text-sm text-gray-400">
           الشيت بيتحدث لوحده وقت قفل اليوم ومن غير إعادة محاولة. لو فشل أو اتغير الشيت، اختار اليوم وأعد المزامنة (بتكتب في نفس الخانات).
         </p>
+        <div className="rounded-xl border border-brand-border/60 p-3 space-y-2" data-testid="sheets-upload">
+          <label className="font-bold block">ملف الشيتات (sheets.json)</label>
+          <input
+            type="file"
+            accept=".json,application/json"
+            aria-label="رفع ملف الشيتات"
+            onChange={(e) => { void uploadSheets(e.target.files?.[0]); e.target.value = ""; }}
+            className="block w-full text-sm"
+          />
+          {sheetsCfg && (
+            <p className="text-sm text-gray-300">
+              مسجل {sheetsCfg.configured.length} شهر.
+              {sheetsCfg.missing.length > 0
+                ? ` ناقص ${sheetsCfg.missing.length} شهر لحد ${sheetsCfg.through}، أولهم ${sheetsCfg.missing[0]}.`
+                : ` كل الشهور مغطاة لحد ${sheetsCfg.through}.`}
+            </p>
+          )}
+          {sheetsMsg && <p className={`text-sm font-bold ${sheetsMsg.ok ? "text-green-400" : "text-red-400"}`} role="status">{sheetsMsg.text}</p>}
+        </div>
         {daysErr && <p className="text-red-400" role="alert">{daysErr}</p>}
         {days.length === 0 && !daysErr && <p className="text-sm text-gray-400">مفيش أيام مقفولة لسه.</p>}
         <ul className="space-y-2">
@@ -230,7 +272,15 @@ export function SettingsView() {
             return (
               <li key={d.id} className="rounded-xl border border-brand-border/60 p-3" data-testid={`closed-day-${d.id}`}>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold">{d.date} <span className="text-sm text-gray-400" dir="ltr">({d.tab})</span></span>
+                  <span className="font-bold">
+                    {d.date} <span className="text-sm text-gray-400" dir="ltr">({d.tab})</span>
+                    <span className="block text-sm font-normal text-gray-300">
+                      {(d.shift_ids?.length || 0) > 1 ? "ورديات" : "وردية"} {(d.shift_ids || [d.id]).map((n) => `#${n}`).join("، ")}
+                      {d.owners && d.owners.length > 0 && ` · ${d.owners.join("، ")}`}
+                      {hhmm(d.opened_at) && ` · فتح ${hhmm(d.opened_at)}`}
+                      {hhmm(d.closed_at) && ` · قفل ${hhmm(d.closed_at)}`}
+                    </span>
+                  </span>
                   <button
                     type="button"
                     disabled={r === "busy"}
