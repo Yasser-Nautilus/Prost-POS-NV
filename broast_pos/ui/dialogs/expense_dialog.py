@@ -109,6 +109,10 @@ class ExpenseDialog(QDialog):
         self._cat_combo.addItem("مصاريف نثريات / Supplies", "supplies")
         self._cat_combo.addItem("أجور دليفري / Delivery Fees", "delivery_fees")
         self._cat_combo.addItem("أخرى / Other", "other")
+        self._cat_combo.addItem("كهربا", "electricity")
+        self._cat_combo.addItem("فطار مطعم", "restaurant_breakfast")
+        self._cat_combo.addItem("فطار مخزن", "warehouse_breakfast")
+        self._cat_combo.addItem("مواصلات", "transport")
         self._cat_combo.setCursor(Qt.CursorShape.PointingHandCursor)
         root.addWidget(self._cat_combo)
 
