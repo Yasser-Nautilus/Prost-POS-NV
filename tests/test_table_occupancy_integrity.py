@@ -12,7 +12,7 @@ from test_e2e_user_flows import _build_test_bridge
 
 from broast_pos.core.models.order import Order, OrderItem, OrderStatus, OrderType
 from broast_pos.data.database.connection import DatabaseConnection
-from broast_pos.data.database.migrations import initialise_database
+from broast_pos.data.database.migrations import LATEST_VERSION, initialise_database
 from broast_pos.data.database.seed import seed_database
 from broast_pos.data.repositories.order_repository import OrderRepository
 
@@ -165,7 +165,7 @@ def test_existing_duplicates_survive_upgrade_but_are_not_silently_selected(env):
     initialise_database(db)
     initialise_database(db)
     assert db.fetch_one("SELECT count(*) n FROM orders")["n"] == 2
-    assert db.fetch_one("SELECT version FROM schema_version")["version"] == 22
+    assert db.fetch_one("SELECT version FROM schema_version")["version"] == LATEST_VERSION
     with pytest.raises(ValueError, match="متعددة"):
         repo.get_by_table(4)
     with pytest.raises(ValueError):

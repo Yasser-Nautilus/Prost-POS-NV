@@ -182,3 +182,9 @@ Based on file names, the test suite covers:
 ## Update 2026-12-01 (v20 → v21 migration fix)
 
 - New `test_regression_migration_v21_reversal_fk.py` (1 case): a v20 `cash_ledger` with a `SALE_CASH` row and a `REVERSAL` row that points at it migrates to the latest version, keeps both rows and the link, the rebuilt table references itself (not `cash_ledger_v21`), a `REFUND` entry is accepted afterwards, and `PRAGMA foreign_key_check` is clean. The test fails without the fix.
+
+## Update 2026-12-02 (v23, expenses, bot, shifts, sheets upload)
+
+- New `test_regression_migration_v23_selected_settlement.py`: a v22-shaped DB (old CHECKs, linked closures) migrates to v23 with rows, ids and links intact; `selected` and the four new categories are accepted afterwards.
+- New `test_sheets_config_upload.py` (12 cases) and a bridge case in `test_batch12_features.py`; `test_batch8_features.py` updated and extended for fixed-row/free-row/merge/overflow mapping; `test_batch14_features.py` for settlement lines and shift tags; `test_batch12_features.py` for one row per date.
+- `test_phase3_expense_approval.py` rewritten: adding an expense needs no manager PIN (a passed PIN is ignored). Hard-coded `schema_version == 22` checks now use `LATEST_VERSION`.

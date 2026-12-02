@@ -36,6 +36,9 @@ Migration history:
               driver_settlements.settlement_kind (trip / day), batch 7.
     v19 → v20: Add auth_throttle.lockout_cycles for progressive backoff (N7/M5).
     v21 → v22: Add kitchen_print_jobs (automatic kitchen print retries).
+    v22 → v23: driver_settlements.settlement_kind accepts a batch of ticked
+              trips; cash_transactions.category gains the quick expense items
+              (electricity, restaurant/warehouse breakfast, transport).
 """
 
 from __future__ import annotations
@@ -52,7 +55,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Version tracking (bumped when a new migration is added)
 # ---------------------------------------------------------------------------
-LATEST_VERSION = 22
+LATEST_VERSION = 23
 
 # ---------------------------------------------------------------------------
 # Path to the schema file (sibling of this module)
@@ -529,6 +532,75 @@ def _migrate_v18_to_v19(db: DatabaseConnection) -> None:
     _apply_schema(db)
 
 
+# (table, text that is present in its CHECK once rebuilt) for the v23 rebuilds.
+_V23_REBUILDS = (
+    ("driver_settlements", "'trip', 'selected', 'day'"),
+    ("cash_transactions", "'electricity'"),
+)
+
+
+def _migrate_v22_to_v23(db: DatabaseConnection) -> None:
+    """v22 → v23: widen two CHECK constraints (SQLite cannot alter a CHECK).
+
+    * driver_settlements.settlement_kind also accepts selected (several ticked
+      trips settled as one record; the v19 CHECK only allowed trip/day).
+    * cash_transactions.category also accepts electricity, restaurant_breakfast,
+      warehouse_breakfast and transport (quick expense items that map to fixed
+      cells in the day sheet).
+
+    Each table is rebuilt from the schema.sql DDL and its rows copied across with
+    their ids, so every foreign key that points at it still resolves (checked
+    before commit). A snapshot of the database file is taken first.
+    """
+    todo = []
+    for table, marker in _V23_REBUILDS:
+        row = db.fetch_one(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,))
+        if row is not None and marker not in row["sql"]:
+            todo.append(table)
+    if not todo:
+        _apply_schema(db)
+        return
+
+    path = str(getattr(db, "path", "") or "")
+    if path and path != ":memory:":
+        try:
+            from broast_pos.operations.auto_backup import run_backup
+
+            snap = run_backup(path, reason="pre-v23")
+            logger.info("  pre-v23 backup: %s", snap)
+        except Exception:  # noqa: BLE001 - a failed snapshot must not hide the real error
+            logger.exception("  pre-v23 backup failed (continuing)")
+
+    schema = _SCHEMA_PATH.read_text(encoding="utf-8")
+    plans = []
+    for table in todo:
+        cols = [r["name"] for r in db.fetch_all(f"PRAGMA table_info({table})")]
+        start = schema.index(f"CREATE TABLE IF NOT EXISTS {table} (")
+        ddl = schema[start:schema.index(");", start) + 2].replace(table, f"{table}_v23")
+        plans.append((table, ",".join(cols), ddl))
+
+    # SQLite's documented table-rebuild recipe: foreign keys are switched off
+    # OUTSIDE the transaction (the pragma is a no-op inside one), the tables are
+    # rebuilt, the links are re-checked, then enforcement is restored.
+    db.commit()
+    db.execute("PRAGMA foreign_keys = OFF")
+    try:
+        with db.transaction():
+            for table, names, ddl in plans:
+                db.execute(ddl)
+                db.execute(
+                    f"INSERT INTO {table}_v23 ({names}) SELECT {names} FROM {table}")
+                db.execute(f"DROP TABLE {table}")
+                db.execute(f"ALTER TABLE {table}_v23 RENAME TO {table}")
+            broken = db.fetch_all("PRAGMA foreign_key_check")
+            if broken:
+                raise RuntimeError(f"v23 rebuild broke {len(broken)} foreign key link(s)")
+    finally:
+        db.execute("PRAGMA foreign_keys = ON")
+    _apply_schema(db)
+
+
 # ---------------------------------------------------------------------------
 # Migration registry — maps from_version → migration function
 # NOTE: Must be defined AFTER all migration functions are declared.
@@ -555,4 +627,5 @@ _MIGRATIONS: dict = {
     19: _migrate_v19_to_v20,
     20: _migrate_v20_to_v21,
     21: _apply_schema,  # v22: kitchen_print_jobs (durable kitchen print queue)
+    22: _migrate_v22_to_v23,
 }

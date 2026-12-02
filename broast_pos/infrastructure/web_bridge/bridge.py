@@ -1289,23 +1289,58 @@ class POSBridge(QObject):
                     "alert_expense": parse_threshold(repo.get(EXPENSE_KEY)),
                 }})
 
-            elif action in ("get_closed_days", "resync_sheet"):
+            elif action in ("get_closed_days", "resync_sheet", "get_sheets_config", "save_sheets_config"):
                 # Batch 12: re-send a CLOSED work day to the Google Sheet (the
                 # automatic sync runs once at close and is never retried).
                 # Admin-only; it overwrites the same cells as the close did.
                 if not self._current_user or self._current_user.role.value != "admin":
                     return json.dumps({"success": False, "error": "يتطلب صلاحيات مدير النظام"})
+                if action in ("get_sheets_config", "save_sheets_config"):
+                    # Upload sheets.json from Settings (no file copying by hand); the
+                    # spreadsheet ids per month are routing data, never returned in full.
+                    from broast_pos.operations import sheet_sync
+
+                    try:
+                        if action == "save_sheets_config":
+                            data = sheet_sync.save_sheets_config(str(payload.get("content") or ""))
+                            self._audit_event("sheets_config_saved", "settings", 0,
+                                              after={"added": data["added"], "changed": data["changed"]})
+                        else:
+                            _, cfg = sheet_sync._load_config(sheet_sync.default_dir())
+                            data = sheet_sync.months_status(dict(cfg.get("months") or {}))
+                    except ValueError as exc:
+                        return json.dumps({"success": False, "error": str(exc)})
+                    return json.dumps({"success": True, "data": data})
                 db = self._order_svc._db
                 if action == "get_closed_days":
+                    # One row per business DATE (the sheet tab belongs to the date, and a
+                    # sync always sums every shift of that date). Each row says which
+                    # shift numbers it covers (shifts.id is the global running number)
+                    # and who owned them, so two closes of the same date are tellable.
                     rows = db.fetch_all(
-                        "SELECT id, business_date, opened_at, closed_at FROM shifts "
-                        "WHERE is_active = 0 AND closed_at IS NOT NULL ORDER BY id DESC LIMIT 15")
-                    days = []
+                        "SELECT s.id, s.business_date, s.opened_at, s.closed_at, "
+                        "uo.display_name AS opener, uc.display_name AS closer "
+                        "FROM shifts s LEFT JOIN users uo ON uo.id = s.opened_by "
+                        "LEFT JOIN users uc ON uc.id = s.closed_by "
+                        "WHERE s.is_active = 0 AND s.closed_at IS NOT NULL ORDER BY s.id DESC LIMIT 120")
+                    by_date: dict[str, dict] = {}
                     for r in rows:
                         d = (r["business_date"] or r["opened_at"] or "")[:10]
-                        days.append({"id": r["id"], "date": d, "closed_at": r["closed_at"],
-                                     "tab": f"day {int(d[8:10])}" if len(d) >= 10 else ""})
-                    return json.dumps({"success": True, "data": days})
+                        day = by_date.get(d)
+                        if day is None:
+                            if len(by_date) >= 15:
+                                continue
+                            day = by_date[d] = {
+                                "id": r["id"], "date": d, "closed_at": r["closed_at"],
+                                "opened_at": r["opened_at"],
+                                "tab": f"day {int(d[8:10])}" if len(d) >= 10 else "",
+                                "shift_ids": [], "owners": []}
+                        day["shift_ids"].insert(0, r["id"])
+                        day["opened_at"] = min(day["opened_at"] or "", r["opened_at"] or "") or None
+                        for name in (r["opener"], r["closer"]):
+                            if name and name not in day["owners"]:
+                                day["owners"].append(name)
+                    return json.dumps({"success": True, "data": list(by_date.values())})
                 try:
                     day_id = int(payload.get("day_id"))
                 except (TypeError, ValueError):

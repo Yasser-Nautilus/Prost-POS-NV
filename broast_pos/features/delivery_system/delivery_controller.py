@@ -9,6 +9,7 @@ and end-of-day driver summary.
 from __future__ import annotations
 
 import logging
+import sqlite3
 from collections.abc import Callable
 from typing import Any
 
@@ -508,6 +509,11 @@ class DeliveryController:
                     logger.warning("Auto check-out after day settlement failed for driver %s: %s", driver_id, exc)
             self._notify_drivers()
             return True, settlement
+        except sqlite3.IntegrityError as exc:
+            logger.exception("settle_driver rejected by the database: %s", exc)
+            return False, ("تعذر حفظ التسوية بسبب قيد في قاعدة البيانات. "
+                           "لم يتم حفظ شيء؛ أعد تشغيل البرنامج لتحديث قاعدة البيانات ثم حاول مرة أخرى "
+                           f"({exc})")
         except Exception as exc:
             return False, str(exc)
 

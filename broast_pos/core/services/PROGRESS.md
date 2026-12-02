@@ -516,3 +516,7 @@ AuditService
 
 - `operations/telegram_bot.py`: the sales message now prints `المتوقع في الدرج` right under the paid total. It is `SUM(cash_ledger.amount_pt)` for the business day, divided by 100 — the same figure the session screen shows as the expected drawer cash, not a second calculation.
 - `tests/test_batch9_features.py`: new test seeds a `SALE_CASH` ledger row and asserts the line appears with the right amount.
+
+## Update 2026-12-02
+
+- `FinancialService.add_expense`: no manager PIN check (owner decision, reversing the N2/C1 gate from PR #122); `manager_pin` is still accepted and ignored. Valid categories now come from `EXPENSE_CATEGORIES`. Amount limit, closed-day check and drawer ledger entry are unchanged.

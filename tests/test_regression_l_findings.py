@@ -28,7 +28,7 @@ from test_batch_workflow_e2e import _setup
 from test_e2e_user_flows import qapp, reset_db_singleton  # noqa: F401
 
 from broast_pos.data.database.connection import DatabaseConnection
-from broast_pos.data.database.migrations import initialise_database
+from broast_pos.data.database.migrations import LATEST_VERSION, initialise_database
 
 
 def _as_admin(c):
@@ -176,6 +176,6 @@ class TestL8AuditLogAppendOnly:
 
         initialise_database(db)
 
-        assert db.fetch_one("SELECT version FROM schema_version")["version"] == 22
+        assert db.fetch_one("SELECT version FROM schema_version")["version"] == LATEST_VERSION
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             db.execute("DELETE FROM audit_log WHERE id=1")

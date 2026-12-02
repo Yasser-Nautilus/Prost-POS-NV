@@ -90,7 +90,7 @@ def test_compare_and_past_days(botdb):
     assert "200 ج.م" in cmp_ and "100 ج.م" in cmp_ and "+100 ج.م" in cmp_ and "+100%" in cmp_
     text, markup = r.respond(tb.BTN_DAYS)
     labels = [b["text"] for row in markup["inline_keyboard"] for b in row]
-    assert labels == ["30/11/2026", "29/11/2026"]
+    assert labels == ["30/11/2026 #2", "29/11/2026 #1"]
     day, kb = r.respond(markup["inline_keyboard"][0][1]["callback_data"])
     assert "29/11/2026" in day and "100 ج.م" in day and kb == tb.MENU
     assert r.respond("d:999")[0] == "اليوم ده مش موجود."

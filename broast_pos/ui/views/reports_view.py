@@ -851,6 +851,10 @@ class ReportsView(QWidget):
             "delivery_fees": "أجور توصيل السائقين 🛵",
             "supplies": "خامات ومستلزمات مطعم 🥩",
             "other": "مصاريف ونثريات أخرى 🧾",
+            "electricity": "كهربا",
+            "restaurant_breakfast": "فطار مطعم",
+            "warehouse_breakfast": "فطار مخزن",
+            "transport": "مواصلات",
         }
         for cat, total in categories.items():
             row = exp_table.rowCount()

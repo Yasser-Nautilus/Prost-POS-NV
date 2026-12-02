@@ -368,3 +368,31 @@ def test_resync_of_an_old_day_uses_that_days_month(call, tmp_path, monkeypatch):
     monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
     r = call("resync_sheet", {"day_id": old})
     assert r["data"]["status"] == "ok" and fake.log == [("titles", "NOV26"), ("write", "NOV26")]
+
+
+def test_closed_days_one_row_per_date_with_shift_numbers_and_owner(call):
+    call.db.execute("INSERT INTO users(id,username,display_name,role,pin_hash,is_active) "
+                    "VALUES(9,'c9','سعيد','cashier','h',1)")
+    other = _add_day(call.db, opened="2026-11-29 09:00:00", closed="2026-11-29 23:00:00")
+    first = _add_day(call.db, opened="2026-11-30 09:00:00", closed="2026-11-30 15:00:00")
+    second = _add_day(call.db, opened="2026-11-30 16:00:00", closed="2026-11-30 23:30:00")
+    call.db.execute("UPDATE shifts SET opened_by = 9 WHERE id = ?", (second,))
+    rows = call("get_closed_days")["data"]
+    assert [r["date"] for r in rows] == ["2026-11-30", "2026-11-29"]      # one row per date
+    day30 = rows[0]
+    assert day30["shift_ids"] == [first, second] and day30["id"] == second  # resync with the latest
+    assert "سعيد" in day30["owners"] and len(day30["owners"]) == 2
+    assert day30["opened_at"].startswith("2026-11-30 09:00") and day30["closed_at"].startswith("2026-11-30 23:30")
+    assert rows[1]["shift_ids"] == [other]
+
+
+def test_sheets_config_upload_through_the_bridge(call, tmp_path, monkeypatch):
+    monkeypatch.setenv("PROST_SHEETS_DIR", str(tmp_path))
+    ident = "Z" * 44
+    bad = call("save_sheets_config", {"content": "oops"})
+    assert bad["success"] is False
+    ok = call("save_sheets_config", {"content": json.dumps({"2028": {"1": ident}})})
+    assert ok["success"] and ok["data"]["added"] == ["2028-01"]
+    st = call("get_sheets_config")["data"]
+    assert "2028-01" in st["configured"] and "2028-01" not in st["missing"]
+    assert ident not in json.dumps(call("get_sheets_config"))      # ids are never sent back
