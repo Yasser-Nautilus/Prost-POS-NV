@@ -231,7 +231,8 @@ def test_sheet_payload_and_cells(call, tmp_path):
         (day, "expense", 30, "x", "supplies"))
     p = sheet_sync.build_payload(call.db, day)
     assert p["tab"] == f"day {_dt.now().day}"
-    assert p["total_sales"] == 505.0 and p["online_total"] == 405.0 and p["expenses"] == [30.0]
+    assert p["total_sales"] == 505.0 and p["online_total"] == 405.0 and p["expenses"] == [
+        {"category": "supplies", "description": "x", "amount": 30.0}]
     fake = _FakeSheets([p["tab"], "day 99"])
     res = sheet_sync.sync_day(call.db, day, directory=_cfg(tmp_path), client_factory=lambda k: fake)
     assert res["status"] == "ok"
@@ -239,9 +240,11 @@ def test_sheet_payload_and_cells(call, tmp_path):
     got = {d["range"].split("!")[1]: d["values"] for d in data}
     assert sid == "SHEET1"
     assert got["E21"] == [[505.0]] and got["I33"] == [[405.0]]
-    assert got["H7:H17"][0] == [30.0] and len(got["H7:H17"]) == 11
-    # only the five owned ranges are ever written
-    assert set(got) == {"A7:A17", "E7:E17", "H7:H17", "E21", "I33"}
+    # fixed rows are written by name (all 0 here), the "supplies" item goes to a free row
+    assert got["H7:H10"] == [[0.0]] * 4
+    assert got["F11:F17"][0] == ["x"] and got["H11:H17"][0] == [30.0] and len(got["H11:H17"]) == 7
+    # only the owned ranges are ever written (never column F rows 7-10, never H18)
+    assert set(got) == {"A7:A17", "E7:E17", "H7:H10", "F11:F17", "H11:H17", "E21", "I33"}
 
 
 def test_sheet_missing_tab_or_key_never_raises(call, tmp_path):
@@ -263,10 +266,12 @@ def test_overflowing_rows_are_flagged():
     from broast_pos.operations import sheet_sync
 
     data, warns = sheet_sync.build_ranges({
-        "tab": "day 3", "drivers": [("d", 1.0)] * 12, "expenses": [1.0] * 13,
+        "tab": "day 3", "drivers": [("d", 1.0)] * 12,
+        "expenses": [{"category": "other", "description": f"item {i}", "amount": 1.0} for i in range(9)],
         "total_sales": 0, "online_total": 0})
-    h = next(d for d in data if d["range"].endswith("H7:H17"))["values"]
-    assert h[-1] == [3.0] and len(warns) == 2
+    h = next(d for d in data if d["range"].endswith("H11:H17"))["values"]
+    f = next(d for d in data if d["range"].endswith("F11:F17"))["values"]
+    assert h[-1] == [3.0] and f[-1] == ["أخرى"] and len(warns) == 2
 
 
 def test_sheet_total_counts_only_paid_orders(call):
@@ -299,8 +304,57 @@ def test_sheet_sums_all_shifts_of_one_business_date(call):
     assert p["shifts"] == [day, second]
     assert p["total_sales"] == 555.0            # both shifts, not just the closing one
     assert p["online_total"] == 405.0
-    assert p["expenses"] == [20.0]
+    assert p["expenses"] == [{"category": "supplies", "description": "y", "amount": 20.0}]
 
     # closing either shift writes the same business-date totals
     other = sheet_sync.build_payload(call.db, second)
     assert other["tab"] == p["tab"] and other["total_sales"] == p["total_sales"]
+
+
+def _ranges(expenses):
+    from broast_pos.operations import sheet_sync
+
+    data, warns = sheet_sync.build_ranges({
+        "tab": "day 1", "drivers": [], "expenses": expenses, "total_sales": 0, "online_total": 0})
+    return {d["range"].split("!")[1]: d["values"] for d in data}, warns
+
+
+def test_fixed_expenses_go_to_their_own_cells_and_zero_when_absent():
+    """The owner's real day: 500/600/0/150 fixed, the rest listed by name below."""
+    ex = [
+        {"category": "electricity", "description": "كهربا", "amount": 500.0},
+        {"category": "restaurant_breakfast", "description": "فطار", "amount": 600.0},
+        {"category": "transport", "description": "موصلات", "amount": 100.0},
+        {"category": "transport", "description": "موصلات", "amount": 50.0},
+        {"category": "supplies", "description": "مناديل", "amount": 80.0},
+        {"category": "other", "description": "بالته كولا", "amount": 320.0},
+        {"category": "delivery_fees", "description": "x", "amount": 999.0},  # never a free row
+    ]
+    got, warns = _ranges([e for e in ex if e["category"] != "delivery_fees"])
+    assert got["H7:H10"] == [[500.0], [600.0], [0.0], [150.0]]   # warehouse breakfast = 0
+    assert got["F11:F17"][:2] == [["مناديل"], ["بالته كولا"]] and got["F11:F17"][2:] == [[""]] * 5
+    assert got["H11:H17"][:2] == [[80.0], [320.0]] and got["H11:H17"][2:] == [[""]] * 5
+    assert warns == []
+
+
+def test_no_expenses_writes_zeros_and_clears_free_rows():
+    got, _ = _ranges([])
+    assert got["H7:H10"] == [[0.0]] * 4
+    assert got["F11:F17"] == [[""]] * 7 and got["H11:H17"] == [[""]] * 7
+
+
+def test_same_description_merges_and_overflow_keeps_the_total():
+    from broast_pos.operations import sheet_sync
+
+    ex = [{"category": "supplies", "description": " منظفات ", "amount": 10.0},
+          {"category": "other", "description": "منظفات", "amount": 15.0}]
+    ex += [{"category": "other", "description": f"بند {i}", "amount": 1.0} for i in range(9)]
+    fixed, free, warns = sheet_sync.split_expenses(ex)
+    assert free[0] == ("منظفات", 25.0)
+    assert len(free) == 7 and free[-1] == ("أخرى", 4.0) and len(warns) == 1
+    assert round(sum(a for _, a in free), 2) == 25.0 + 9.0       # nothing dropped
+
+
+def test_free_text_cannot_become_a_formula():
+    got, _ = _ranges([{"category": "other", "description": "=1+1", "amount": 5.0}])
+    assert got["F11:F17"][0] == ["'=1+1"]

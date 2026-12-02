@@ -42,16 +42,19 @@ def test_dates_are_day_month_year():
     assert tb._dt(None) == "—"
 
 
-def test_expenses_exclude_delivery_fee_payouts_like_the_sheet(db):
+def test_expenses_list_driver_settlements_as_per_driver_lines(db):
     path, conn = db
     conn.execute("INSERT INTO cash_transactions(shift_id,type,amount,description,category,user_id) VALUES(1,'expense',250,'غاز','supplies',1)")
-    conn.execute("INSERT INTO cash_transactions(shift_id,type,amount,description,category,user_id) VALUES(1,'expense',999,'رسوم توصيل','delivery_fees',1)")
+    conn.execute("INSERT INTO cash_transactions(shift_id,type,amount,description,category,user_id) VALUES(1,'expense',75,'محسن','delivery_fees',1)")
+    conn.execute("INSERT INTO cash_transactions(shift_id,type,amount,description,category,user_id) VALUES(1,'expense',40,'كريم','delivery_fees',1)")
     conn.commit()
     r = tb.OwnerReports(sqlite3.connect(path))
     t = r._totals(1)
-    assert t["exp"] == 250 and t["exp_n"] == 1
+    assert t["exp"] == 365 and t["exp_n"] == 3
     text = r.expenses()
-    assert "250 ج.م" in text and "999" not in text
+    assert "غاز: 250 ج.م" in text
+    assert "تسوية محسن: 75 ج.م" in text and "تسوية كريم: 40 ج.م" in text
+    assert "الإجمالي: 365 ج.م (3 بند)" in text
 
 
 def test_online_includes_online_part_of_mixed_payments_like_the_sheet(db):
@@ -254,3 +257,13 @@ def test_repeated_presses_of_one_button_are_answered_once(db):
     _bot(path, api).poll_once()
     edits = [p for m, p in api.sent if m == "editMessageText"]
     assert len(edits) == 1
+
+
+def test_bot_shows_shift_number_and_owner(db):
+    path, conn = db
+    conn.execute("UPDATE shifts SET is_active=0, closed_at='2026-11-30 23:00:00' WHERE id=1")
+    conn.commit()
+    r = tb.OwnerReports(sqlite3.connect(path))
+    assert "وردية #1 · سعيد" in r.close_summary(1)
+    assert "وردية #1 · سعيد" in r.day_report(1)
+    assert r.days_markup()["inline_keyboard"][0][0]["text"].endswith("#1")

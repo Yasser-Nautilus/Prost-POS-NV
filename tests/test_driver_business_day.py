@@ -118,7 +118,7 @@ def test_old_trip_direct_handover_cannot_book_into_new_day(qapp):
 
 
 def test_v14_upgrade_preserves_legacy_rows(qapp):
-    from broast_pos.data.database.migrations import initialise_database
+    from broast_pos.data.database.migrations import LATEST_VERSION, initialise_database
 
     c, db, _, (driver, _) = _setup(qapp)
     _trip(c, driver, db)
@@ -130,6 +130,6 @@ def test_v14_upgrade_preserves_legacy_rows(qapp):
     db.execute("UPDATE schema_version SET version=14")
     db.commit()
     initialise_database(db)
-    assert db.fetch_one("SELECT version FROM schema_version")["version"] == 22
+    assert db.fetch_one("SELECT version FROM schema_version")["version"] == LATEST_VERSION
     assert old == [tuple(r) for r in db.fetch_all("SELECT * FROM driver_day_closures")]
     assert _call(c, "get_driver_settlement_preview", {"driver_id": driver})["day_settlement"]["completed"]

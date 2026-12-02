@@ -12,7 +12,7 @@ from test_e2e_user_flows import _build_test_bridge
 from broast_pos.core.models.order import Order, OrderItem, OrderType, PaymentMethod
 from broast_pos.core.models.user import UserRole
 from broast_pos.data.database.connection import DatabaseConnection
-from broast_pos.data.database.migrations import initialise_database
+from broast_pos.data.database.migrations import LATEST_VERSION, initialise_database
 from broast_pos.data.repositories.parked_draft_repository import ParkedDraftRepository
 
 
@@ -218,7 +218,7 @@ def test_existing_v6_upgrade_preserves_drafts_and_sales(env):
     db.commit()
     initialise_database(db)
     initialise_database(db)
-    assert db.fetch_one("SELECT version FROM schema_version")["version"] == 22
+    assert db.fetch_one("SELECT version FROM schema_version")["version"] == LATEST_VERSION
     assert count(db, "parked_order_drafts") == 1
     assert count(db, "orders") == 0
 
@@ -304,5 +304,5 @@ def test_existing_v6_without_draft_table_upgrades(env):
     db.execute("UPDATE schema_version SET version=6")
     db.commit()
     initialise_database(db)
-    assert db.fetch_one("SELECT version FROM schema_version")["version"] == 22
+    assert db.fetch_one("SELECT version FROM schema_version")["version"] == LATEST_VERSION
     assert count(db, "parked_order_drafts") == 0

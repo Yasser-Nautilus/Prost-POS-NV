@@ -9,7 +9,7 @@ from test_e2e_user_flows import _build_test_bridge
 
 from broast_pos.core.models.user import UserRole
 from broast_pos.data.database.connection import DatabaseConnection
-from broast_pos.data.database.migrations import initialise_database
+from broast_pos.data.database.migrations import LATEST_VERSION, initialise_database
 
 
 @pytest.fixture
@@ -109,7 +109,7 @@ def test_v8_address_migration_defaults_active_and_keeps_data(env):
     db.commit()
     initialise_database(db)
     initialise_database(db)
-    assert db.fetch_one("SELECT version FROM schema_version")["version"] == 22
+    assert db.fetch_one("SELECT version FROM schema_version")["version"] == LATEST_VERSION
     assert db.fetch_one("SELECT is_active FROM customer_addresses WHERE id=?", (address["id"],))["is_active"] == 1
 
 

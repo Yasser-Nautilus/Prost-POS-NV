@@ -40,7 +40,7 @@ from broast_pos.core.models.order import (
 from broast_pos.core.services.auth_service import AuthService
 from broast_pos.core.services.order_service import OrderService
 from broast_pos.data.database.connection import DatabaseConnection
-from broast_pos.data.database.migrations import initialise_database
+from broast_pos.data.database.migrations import LATEST_VERSION, initialise_database
 from broast_pos.data.repositories.audit_repository import AuditRepository
 from broast_pos.data.repositories.cash_ledger_repository import CashLedgerRepository
 from broast_pos.data.repositories.cashier_session_repository import (
@@ -273,7 +273,7 @@ class TestMigrationV16ToV17:
         db.commit()
         initialise_database(db)
 
-        assert db.fetch_one("SELECT version FROM schema_version")["version"] == 22
+        assert db.fetch_one("SELECT version FROM schema_version")["version"] == LATEST_VERSION
         sale = ledger_repo.get_entry_by_order(order.id, LedgerEntryType.SALE_CASH)
         assert sale is not None and sale.amount_pt == 7000
 

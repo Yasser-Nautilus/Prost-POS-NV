@@ -1,5 +1,5 @@
 """
-Phase 3 / N2-C1 regression — expenses must require manager PIN approval.
+Expenses no longer ask for a manager PIN (owner decision, Dec 2026; was Phase 3 / N2-C1).
 """
 from __future__ import annotations
 
@@ -80,72 +80,32 @@ def open_shift_with_session(db, services):
     return shift, session
 
 
-class TestExpenseRequiresManagerPin:
-    def test_expense_without_pin_rejected(self, open_shift_with_session, services):
-        shift, _ = open_shift_with_session
-        fin_svc, _, _ = services
-        with pytest.raises(PermissionError):
-            fin_svc.add_expense(
-                shift_id=shift.id, amount=10.00,
-                description="test", category="supplies",
-                user_id=102, manager_pin=None,
-            )
-
-    def test_expense_with_wrong_pin_rejected(self, open_shift_with_session, services):
-        shift, _ = open_shift_with_session
-        fin_svc, _, _ = services
-        with pytest.raises(PermissionError):
-            fin_svc.add_expense(
-                shift_id=shift.id, amount=10.00,
-                description="test", category="supplies",
-                user_id=102, manager_pin="0000",
-            )
-
-    def test_cashier_pin_rejected(self, open_shift_with_session, services):
-        shift, _ = open_shift_with_session
-        fin_svc, _, _ = services
-        with pytest.raises(PermissionError):
-            fin_svc.add_expense(
-                shift_id=shift.id, amount=10.00,
-                description="test", category="supplies",
-                user_id=102, manager_pin="1111",
-            )
-
-    def test_manager_pin_accepted(self, open_shift_with_session, services, db):
+class TestExpenseNeedsNoManagerPin:
+    def test_expense_without_pin_accepted(self, open_shift_with_session, services, db):
         shift, _ = open_shift_with_session
         fin_svc, _, _ = services
         exp = fin_svc.add_expense(
-            shift_id=shift.id, amount=25.00,
-            description="مستلزمات", category="supplies",
-            user_id=102, manager_pin="5555",
+            shift_id=shift.id, amount=10.00,
+            description="test", category="supplies",
+            user_id=102, manager_pin=None,
         )
         db.commit()
         assert exp.id is not None
-        assert exp.amount == 25.00
+        assert exp.amount == 10.00
 
-    def test_admin_pin_accepted(self, open_shift_with_session, services, db):
+    def test_old_callers_passing_a_pin_still_work(self, open_shift_with_session, services, db):
         shift, _ = open_shift_with_session
         fin_svc, _, _ = services
-        exp = fin_svc.add_expense(
-            shift_id=shift.id, amount=15.00,
-            description="other", category="other",
-            user_id=102, manager_pin="9999",
-        )
-        db.commit()
-        assert exp.id is not None
-
-    def test_expense_no_session_no_pin_raises_permission_error(self, db, services):
-        fin_svc, _, _ = services
-        shift = fin_svc.open_shift(user_id=100)
-        db.commit()
-        with pytest.raises(PermissionError):
-            fin_svc.add_expense(
-                shift_id=shift.id, amount=10.00,
-                description="test", category="supplies",
-                user_id=102, manager_pin=None,
+        for pin in ("0000", "5555"):
+            exp = fin_svc.add_expense(
+                shift_id=shift.id, amount=25.00,
+                description="مستلزمات", category="supplies",
+                user_id=102, manager_pin=pin,
             )
+            assert exp.id is not None
+        db.commit()
 
-    def test_expense_no_session_valid_pin_raises_drawer_error(self, db, services):
+    def test_expense_no_session_raises_drawer_error(self, db, services):
         fin_svc, _, _ = services
         shift = fin_svc.open_shift(user_id=100)
         db.commit()
@@ -153,5 +113,5 @@ class TestExpenseRequiresManagerPin:
             fin_svc.add_expense(
                 shift_id=shift.id, amount=10.00,
                 description="test", category="supplies",
-                user_id=102, manager_pin="5555",
+                user_id=102, manager_pin=None,
             )
