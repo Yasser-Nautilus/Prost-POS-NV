@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from broast_pos.core.models.financial import (
+    EXPENSE_CATEGORIES,
     CashTransaction,
     Shift,
     ShiftSummary,
@@ -297,11 +298,9 @@ class FinancialService:
         Raises:
             ValueError: if amount is invalid or category is unknown.
         """
-        # N2/C1: every user-initiated expense requires manager/admin authorisation.
-        # record_ledger=False is an internal trusted call (e.g. driver fee payout) —
-        # the settlement flow carries its own auth; no interactive PIN available.
-        if record_ledger:
-            self._verify_manager_pin(manager_pin)
+        # Owner decision (Dec 2026): adding an expense no longer asks for a manager
+        # PIN (it was added by the N2/C1 audit fix). ``manager_pin`` is still
+        # accepted and ignored so older callers keep working.
         # H09: reject expenses against a closed business day
         shift = self._financial.get_by_id(shift_id)
         if shift is None or not shift.is_active:
@@ -314,7 +313,7 @@ class FinancialService:
                 f"المبلغ يتجاوز الحد الأقصى للمصروف الواحد ({MAX_EXPENSE_EGP:,.0f} ج.م)"
             )
 
-        valid_categories = {"delivery_fees", "supplies", "other"}
+        valid_categories = EXPENSE_CATEGORIES
         if category not in valid_categories:
             raise ValueError(
                 f"فئة المصروف غير صحيحة — يجب أن تكون: {', '.join(valid_categories)}"
