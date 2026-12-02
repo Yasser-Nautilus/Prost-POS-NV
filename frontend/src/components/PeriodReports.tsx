@@ -7,6 +7,10 @@ const EXPENSE_LABELS: Record<string, string> = {
   supplies: "مستلزمات",
   delivery_fees: "رسوم توصيل",
   other: "أخرى",
+  electricity: "كهربا",
+  restaurant_breakfast: "فطار مطعم",
+  warehouse_breakfast: "فطار مخزن",
+  transport: "مواصلات",
 };
 
 const money = (v: any) => `${Number(v || 0).toFixed(2)} ج.م`;
