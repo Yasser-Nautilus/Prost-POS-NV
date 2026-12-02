@@ -215,3 +215,7 @@ Seeds the database with a default admin user on first run.
 ## Update 2026-12-01 (fix: v20 → v21 migration with REVERSAL rows)
 
 - `migrations.py`: `_migrate_v20_to_v21` failed with `FOREIGN KEY constraint failed` on `DROP TABLE cash_ledger` for any database that already had a `REVERSAL` row. The rebuilt table's DDL was renamed with `.replace("cash_ledger", "cash_ledger_v21", 1)`, which only renamed the first match, so the self-reference `reverses_entry_id REFERENCES cash_ledger(id)` still pointed at the old table. Now every occurrence is renamed. `_migrate_v16_to_v17` had the same single-match pattern and got the same one-word change (`, 1` removed). No schema change; a database that failed before is still at v20 (the rollback was complete) and migrates on the next start.
+
+## Update 2026-12-02 (v23 migration)
+
+- `LATEST_VERSION = 23`. `_migrate_v22_to_v23` rebuilds two tables whose CHECK could not be altered: `driver_settlements` (`settlement_kind` also accepts `selected`; settling several ticked trips wrote it and failed with a constraint error) and `cash_transactions` (`category` also accepts electricity, restaurant_breakfast, warehouse_breakfast, transport). Rows keep their ids, foreign keys are switched off outside the transaction (SQLite's rebuild recipe), `PRAGMA foreign_key_check` must be clean before commit, and a snapshot `prost-pre-v23-*.db` is written to `backups/` first. The bridge/controller now turns a database constraint error on settlement into a clear Arabic message instead of the raw SQLite text.

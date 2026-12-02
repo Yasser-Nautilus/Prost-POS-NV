@@ -261,7 +261,9 @@ CREATE TABLE IF NOT EXISTS cash_transactions (
     type          TEXT    NOT NULL DEFAULT 'expense' CHECK (type = 'expense'),  -- expense only
     amount        REAL    NOT NULL CHECK (amount > 0),
     description   TEXT    NOT NULL,
-    category      TEXT    NOT NULL CHECK (category IN ('delivery_fees', 'supplies', 'other')),
+    category      TEXT    NOT NULL CHECK (category IN (
+        'delivery_fees', 'supplies', 'other',
+        'electricity', 'restaurant_breakfast', 'warehouse_breakfast', 'transport')),
     timestamp     TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
     user_id       INTEGER NOT NULL REFERENCES users(id)
     -- IMMUTABLE: application layer enforces no UPDATE / DELETE
@@ -401,8 +403,9 @@ CREATE TABLE IF NOT EXISTS driver_settlements (
     notes               TEXT,
 
     -- Batch 7 (item 5): 'trip' = one trip settled on its own; 'day' = the
-    -- end-of-day settlement (the whole day's total, books the delivery fee).
-    settlement_kind     TEXT    NOT NULL DEFAULT 'trip' CHECK (settlement_kind IN ('trip', 'day')),
+    -- end-of-day settlement (the whole day's total, books the delivery fee),
+    -- selected (v23) = several ticked trips settled as one record.
+    settlement_kind     TEXT    NOT NULL DEFAULT 'trip' CHECK (settlement_kind IN ('trip', 'selected', 'day')),
 
     settled_at          TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
