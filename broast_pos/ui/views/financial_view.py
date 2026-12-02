@@ -266,6 +266,10 @@ class FinancialView(QWidget):
         self._expense_category.addItem("أخرى", "other")
         self._expense_category.addItem("مشتريات ومستلزمات", "supplies")
         self._expense_category.addItem("مصاريف توصيل سائقين", "delivery_fees")
+        self._expense_category.addItem("كهربا", "electricity")
+        self._expense_category.addItem("فطار مطعم", "restaurant_breakfast")
+        self._expense_category.addItem("فطار مخزن", "warehouse_breakfast")
+        self._expense_category.addItem("مواصلات", "transport")
         self._expense_category.setStyleSheet(self._input_style())
         form_layout.addWidget(self._expense_category, 1)
 
@@ -437,6 +441,10 @@ class FinancialView(QWidget):
                     "other": "أخرى",
                     "supplies": "مستلزمات ومشتريات",
                     "delivery_fees": "توصيل سائقين",
+                    "electricity": "كهربا",
+                    "restaurant_breakfast": "فطار مطعم",
+                    "warehouse_breakfast": "فطار مخزن",
+                    "transport": "مواصلات",
                 }
                 cat_text = cat_map.get(exp["category"], exp["category"])
 
