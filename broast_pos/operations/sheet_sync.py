@@ -7,7 +7,11 @@ day STARTED). Unattended: a Google service account, no login screen.
 Cells written (Faqous block); every other cell (formulas, G1 date, warehouse
 block, fridge table) belongs to the owner and is never touched:
   A7:A17  driver names          E7:E17  driver end-of-day settlement amounts
-  H7:H17  cashier expenses      E21     total of paid, non-cancelled orders, all shifts
+  H7:H10  fixed cashier expenses, each in its own cell BY NAME (0 when none):
+          H7 electricity, H8 restaurant breakfast, H9 warehouse breakfast, H10 transport
+  F11:F17 H11:H17  every other expense: description in F, amount in H (same
+          descriptions merged; past 7 items the last row is an "other" total)
+  E21     total of paid, non-cancelled orders, all shifts
   I33     total of orders paid online (fee included)
 
 Safety: a sync failure NEVER blocks closing the day. ``sync_day`` returns a
@@ -32,6 +36,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
+import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -40,7 +46,17 @@ logger = logging.getLogger(__name__)
 
 KEY_FILE = "google-service-account.json"
 CONFIG_FILE = "sheets.json"
-ROWS = 11  # rows 7..17
+ROWS = 11  # driver rows 7..17
+# Fixed expense rows of the day template (labels are already typed in column F).
+FIXED_EXPENSE_ROWS = {
+    "electricity": 7,
+    "restaurant_breakfast": 8,
+    "warehouse_breakfast": 9,
+    "transport": 10,
+}
+FREE_FIRST_ROW, FREE_LAST_ROW = 11, 17
+FREE_ROWS = FREE_LAST_ROW - FREE_FIRST_ROW + 1  # 7
+OVERFLOW_LABEL = "أخرى"
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 API = "https://sheets.googleapis.com/v4/spreadsheets"
 
@@ -109,7 +125,7 @@ def build_payload(db, day_id: int) -> dict[str, Any]:
         f"WHERE c.day_id IN ({marks}) GROUP BY c.driver_id ORDER BY MIN(c.rowid)", args)
     # Delivery-fee payouts are the driver settlements above, not cashier expenses.
     expenses = db.fetch_all(
-        "SELECT amount FROM cash_transactions "
+        "SELECT amount, category, description FROM cash_transactions "
         f"WHERE shift_id IN ({marks}) AND category != 'delivery_fees' ORDER BY id", args)
     sales = db.fetch_one(
         "SELECT COALESCE(SUM(total), 0) AS t FROM orders "
@@ -129,7 +145,11 @@ def build_payload(db, day_id: int) -> dict[str, Any]:
         "shifts": ids,
         "month_key": start_dt.strftime("%Y-%m"),
         "drivers": [(r["name"], round(float(r["amount"]), 2)) for r in drivers],
-        "expenses": [round(float(r["amount"]), 2) for r in expenses],
+        "expenses": [
+            {"category": r["category"], "description": (r["description"] or "").strip(),
+             "amount": round(float(r["amount"]), 2)}
+            for r in expenses
+        ],
         "total_sales": round(float(sales["t"]), 2),
         "online_total": round(float(online["t"]) + float(online_split["t"]), 2),
     }
@@ -140,27 +160,148 @@ def _column(values: list, n: int = ROWS) -> list[list]:
     return [[v] for v in padded]
 
 
+def _text(value: str) -> str:
+    """Sheet text cell: a leading = + - @ would be read as a formula."""
+    return "'" + value if value[:1] in ("=", "+", "-", "@") else value
+
+
+def split_expenses(expenses: list[dict]) -> tuple[dict[str, float], list[tuple[str, float]], list[str]]:
+    """Split expenses into (fixed totals by category, free rows, warnings).
+
+    Fixed categories add up into their own cell. Everything else becomes a free
+    row: the same description (trimmed, case-insensitive) is merged into one row
+    with the summed amount, keeping the order of first appearance. When there are
+    more free rows than the template has, the last row becomes an "other" total
+    of the rest so no money is dropped.
+    """
+    fixed = {cat: 0.0 for cat in FIXED_EXPENSE_ROWS}
+    merged: dict[str, list] = {}
+    for e in expenses:
+        amount = float(e["amount"])
+        if e["category"] in fixed:
+            fixed[e["category"]] = round(fixed[e["category"]] + amount, 2)
+            continue
+        label = (e.get("description") or "").strip() or "مصروف"
+        key = " ".join(label.split()).casefold()
+        if key in merged:
+            merged[key][1] = round(merged[key][1] + amount, 2)
+        else:
+            merged[key] = [" ".join(label.split()), round(amount, 2)]
+    free = [(label, amount) for label, amount in merged.values()]
+    warnings: list[str] = []
+    if len(free) > FREE_ROWS:
+        rest = round(sum(a for _, a in free[FREE_ROWS - 1:]), 2)
+        free = free[:FREE_ROWS - 1] + [(OVERFLOW_LABEL, rest)]
+        warnings.append(f"المصروفات الحرة أكتر من {FREE_ROWS} بنود؛ آخر صف '{OVERFLOW_LABEL}' فيه مجموع الباقي")
+    return fixed, free, warnings
+
+
 def build_ranges(payload: dict[str, Any]) -> tuple[list[dict], list[str]]:
     """Turn the payload into batchUpdate data. Returns (data, warnings)."""
     tab = payload["tab"]
     q = f"'{tab}'!"
     warnings: list[str] = []
     drivers = payload["drivers"]
-    expenses = list(payload["expenses"])
+    fixed, free, exp_warnings = split_expenses(list(payload["expenses"]))
+    warnings.extend(exp_warnings)
     if len(drivers) > ROWS:
         warnings.append(f"عدد السائقين {len(drivers)} أكبر من {ROWS} خانة؛ الباقي لم يُكتب")
-    if len(expenses) > ROWS:
-        extra = round(sum(expenses[ROWS - 1:]), 2)
-        expenses = expenses[:ROWS - 1] + [extra]
-        warnings.append("المصروفات أكتر من 11 بند؛ آخر خانة فيها مجموع الباقي")
     data = [
         {"range": f"{q}A7:A17", "values": _column([d[0] for d in drivers])},
         {"range": f"{q}E7:E17", "values": _column([d[1] for d in drivers])},
-        {"range": f"{q}H7:H17", "values": _column(expenses)},
+        # fixed items by name: H7..H10 always written, 0 when nothing was spent
+        {"range": f"{q}H7:H10",
+         "values": [[fixed[c]] for c, _ in sorted(FIXED_EXPENSE_ROWS.items(), key=lambda kv: kv[1])]},
+        # everything else: description (F) and amount (H) in the free rows; unused rows cleared
+        {"range": f"{q}F{FREE_FIRST_ROW}:F{FREE_LAST_ROW}",
+         "values": _column([_text(label) for label, _ in free], FREE_ROWS)},
+        {"range": f"{q}H{FREE_FIRST_ROW}:H{FREE_LAST_ROW}",
+         "values": _column([amount for _, amount in free], FREE_ROWS)},
         {"range": f"{q}E21", "values": [[payload["total_sales"]]]},
         {"range": f"{q}I33", "values": [[payload["online_total"]]]},
     ]
     return data, warnings
+
+
+_MONTH_KEY = re.compile(r"^(20\d{2})-(0[1-9]|1[0-2])$")
+_SHEET_ID = re.compile(r"^[A-Za-z0-9_-]{20,}$")
+COVERED_THROUGH = "2028-12"
+MAX_CONFIG_BYTES = 64 * 1024
+
+
+def normalize_months(raw: Any) -> dict[str, str]:
+    """Month -> spreadsheet id from an uploaded sheets.json, whatever its shape.
+
+    Accepted: {"months": {"2027-01": "<id>"}} (the file the app already reads),
+    the same map without the "months" wrapper, and {"2028": {"1": "<id>", "02": "<id>"}}
+    (one block per year, month number as key). Nothing is guessed: a bad month key
+    or something that is not a plausible spreadsheet id raises ValueError.
+    """
+    if not isinstance(raw, dict):
+        raise ValueError("الملف لازم يكون JSON على شكل قاموس")
+    src = raw.get("months", raw) if isinstance(raw.get("months", None), dict) else raw
+    out: dict[str, str] = {}
+    for key, value in src.items():
+        key = str(key).strip()
+        if re.fullmatch(r"20\d{2}", key) and isinstance(value, dict):
+            pairs = [(f"{key}-{int(m):02d}", v) for m, v in value.items() if str(m).strip().isdigit()]
+            if len(pairs) != len(value):
+                raise ValueError(f"شهر غير صالح داخل سنة {key}")
+        else:
+            pairs = [(key, value)]
+        for month_key, sheet_id in pairs:
+            if not _MONTH_KEY.match(month_key):
+                raise ValueError(f"مفتاح الشهر غير صالح: {month_key} (المطلوب شكل 2028-01)")
+            if not isinstance(sheet_id, str) or not _SHEET_ID.match(sheet_id.strip()):
+                raise ValueError(f"رقم الشيت غير صالح للشهر {month_key}")
+            out[month_key] = sheet_id.strip()
+    if not out:
+        raise ValueError("الملف مفيهوش أي شهر")
+    return out
+
+
+def months_status(months: dict[str, str], today: datetime | None = None) -> dict[str, Any]:
+    """Configured months and the months still missing from this month through 2028-12."""
+    now = today or datetime.now()
+    y, m = now.year, now.month
+    missing: list[str] = []
+    end_y, end_m = int(COVERED_THROUGH[:4]), int(COVERED_THROUGH[5:])
+    while (y, m) <= (end_y, end_m):
+        key = f"{y}-{m:02d}"
+        if key not in months:
+            missing.append(key)
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return {"configured": sorted(months), "missing": missing, "through": COVERED_THROUGH}
+
+
+def save_sheets_config(text: str, directory: Path | None = None) -> dict[str, Any]:
+    """Validate an uploaded sheets.json and merge it into the one on disk.
+
+    New months are added and the ids of months it names are replaced; months it
+    does not mention are kept. The previous file is kept as sheets.json.bak.
+    """
+    if len(text.encode("utf-8")) > MAX_CONFIG_BYTES:
+        raise ValueError("الملف كبير أوي")
+    try:
+        incoming = normalize_months(json.loads(text))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"الملف مش JSON صالح: {exc.msg}") from exc
+    directory = directory or default_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / CONFIG_FILE
+    current: dict = {}
+    if path.is_file():
+        current = json.loads(path.read_text(encoding="utf-8"))
+        shutil.copyfile(path, directory / (CONFIG_FILE + ".bak"))
+    merged = dict((current.get("months") or {}))
+    added = sorted(k for k in incoming if k not in merged)
+    changed = sorted(k for k in incoming if k in merged and merged[k] != incoming[k])
+    merged.update(incoming)
+    current["months"] = dict(sorted(merged.items()))
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+    return {"added": added, "changed": changed, **months_status(current["months"])}
 
 
 def resolve_sheet_id(cfg: dict, month_key: str) -> str | None:

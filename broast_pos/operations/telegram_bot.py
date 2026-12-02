@@ -233,22 +233,43 @@ class OwnerReports:
         rows = self._all(
             "SELECT amount, description, category FROM cash_transactions "
             "WHERE shift_id = ? AND category != 'delivery_fees' ORDER BY id", (day["id"],))
+        settlements = self._settlements(day["id"])
         head = "🧾 مصروفات اليوم" if active else "🧾 مصروفات آخر يوم (مقفول)"
-        if not rows:
+        if not rows and not settlements:
             return head + "\nمفيش مصروفات متسجلة."
-        total = sum(r["amount"] for r in rows)
-        lines = [head, f"الإجمالي: {_egp(total)} ({len(rows)} بند)"]
+        total = sum(r["amount"] for r in rows) + sum(r["t"] for r in settlements)
+        lines = [head, f"الإجمالي: {_egp(total)} ({len(rows) + len(settlements)} بند)"]
         for r in rows[-15:]:
             lines.append(f"  - {r['description']}: {_egp(r['amount'])}")
         if len(rows) > 15:
             lines.append(f"  (آخر 15 بند من {len(rows)})")
+        # Driver settlements are expense lines too, one per driver ("تسوية محسن 75").
+        for r in settlements:
+            lines.append(f"  - تسوية {r['name']}: {_egp(r['t'])}")
         return "\n".join(lines)
+
+    def _settlements(self, day_id: int) -> list:
+        """Driver delivery-fee settlements of a day, one row per driver
+        (the expense row holds the driver's name as its description)."""
+        return self._all(
+            "SELECT description AS name, SUM(amount) AS t FROM cash_transactions "
+            "WHERE shift_id = ? AND category = 'delivery_fees' "
+            "GROUP BY description ORDER BY MIN(id)", (day_id,))
 
     # -- batch 11 ------------------------------------------------------
     @staticmethod
     def _label(day) -> str:
         raw = day["business_date"] or (day["opened_at"] or "")[:10]
         return _dt(raw, False) if raw else f"#{day['id']}"
+
+    def _shift_tag(self, day) -> str:
+        """"وردية #12 · اسم الكاشير": the shift's global number (shifts.id) and
+        the cashier who opened it."""
+        row = self._one(
+            "SELECT u.display_name AS name FROM shifts s LEFT JOIN users u ON u.id = s.opened_by "
+            "WHERE s.id = ?", (day["id"],))
+        owner = f" · {row['name']}" if row and row["name"] else ""
+        return f"وردية #{day['id']}{owner}"
 
     def _online(self, day_id: int) -> float:
         """Online total, same definition as the sheet: online-paid orders plus the
@@ -270,9 +291,12 @@ class OwnerReports:
         cash = self._one(
             "SELECT COALESCE(SUM(total),0) AS t FROM orders WHERE shift_id = ? "
             "AND status != 'cancelled' AND is_paid = 1 AND is_refunded = 0 AND payment_method = 'cash'", (day_id,))
+        # Cashier expenses plus the per-driver settlements (both are expenses).
         exp = self._one(
             "SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS t FROM cash_transactions "
             "WHERE shift_id = ? AND category != 'delivery_fees'", (day_id,))
+        settled = self._settlements(day_id)
+        exp = {"n": exp["n"] + len(settled), "t": float(exp["t"]) + sum(r["t"] for r in settled)}
         canc = self._one("SELECT COUNT(*) AS n FROM orders WHERE shift_id = ? AND status = 'cancelled'", (day_id,))
         return {"paid_n": paid["n"], "paid": paid["t"], "online": online["t"], "cash": cash["t"],
                 "exp_n": exp["n"], "exp": exp["t"], "cancelled": canc["n"]}
@@ -304,7 +328,7 @@ class OwnerReports:
         day = self._day_by_id(day_id)
         if day is None:
             return "اليوم ده مش موجود."
-        text = self._day_block(day, f"📅 يوم {self._label(day)}")
+        text = self._day_block(day, f"📅 يوم {self._label(day)} ({self._shift_tag(day)})")
         prev = self._prev_day(day)
         if prev is not None:
             a, b = self._totals(day["id"]), self._totals(prev["id"])
@@ -329,7 +353,7 @@ class OwnerReports:
 
     def days_markup(self) -> dict:
         rows = self._all("SELECT * FROM shifts ORDER BY id DESC LIMIT 7")
-        btns = [{"text": self._label(r), "callback_data": f"{DAY_PREFIX}{r['id']}"} for r in rows]
+        btns = [{"text": f"{self._label(r)} #{r['id']}", "callback_data": f"{DAY_PREFIX}{r['id']}"} for r in rows]
         kb = [btns[i:i + 2] for i in range(0, len(btns), 2)]
         return {"inline_keyboard": kb}
 
@@ -388,7 +412,7 @@ class OwnerReports:
 
     def close_summary(self, day_id: int) -> str:
         day = self._day_by_id(day_id)
-        text = self._day_block(day, f"🔒 الوردية اتقفلت ({self._label(day)})")
+        text = self._day_block(day, f"🔒 الوردية اتقفلت ({self._label(day)} · {self._shift_tag(day)})")
         prev = self._prev_day(day)
         if prev is not None:
             text += f"\nمقارنة بـ {self._label(prev)}: {self._delta(self._totals(day['id'])['paid'], self._totals(prev['id'])['paid'])}"
